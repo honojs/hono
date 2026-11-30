@@ -159,6 +159,57 @@ describe('defineHandler', () => {
     })
   })
 
+  describe('body', () => {
+    const nameSchema = z.object({ name: z.string().min(1) })
+    const app = new Hono().post(
+      '/',
+      defineHandler({ body: nameSchema })((c, { body }) => {
+        expectTypeOf(body).toEqualTypeOf<{ name: string }>()
+        return { name: body.name, json: c.req.valid('json' as never) !== undefined }
+      })
+    )
+
+    it('Should read JSON', async () => {
+      const res = await app.request('/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'a' }),
+      })
+      expect(await res.json()).toEqual({ name: 'a', json: true })
+    })
+
+    it('Should read a multipart form', async () => {
+      const form = new FormData()
+      form.append('name', 'a')
+      const res = await app.request('/', { method: 'POST', body: form })
+      expect(await res.json()).toEqual({ name: 'a', json: false })
+    })
+
+    it('Should read a urlencoded form', async () => {
+      const res = await app.request('/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'name=a',
+      })
+      expect(await res.json()).toEqual({ name: 'a', json: false })
+    })
+
+    it('Should report a failure in the body slot', async () => {
+      const form = new FormData()
+      form.append('name', '')
+      const res = await app.request('/', { method: 'POST', body: form })
+      expect(res.status).toBe(400)
+      expect((await res.json()).issues[0].slot).toBe('body')
+    })
+
+    it('Should type the client input as JSON', () => {
+      const client = hc<typeof app>('http://localhost')
+      expectTypeOf<Parameters<typeof client.index.$post>[0]>().toEqualTypeOf<{
+        json: { name: string }
+      }>()
+    })
+  })
+
   describe('response validation', () => {
     const app = new Hono()
 
