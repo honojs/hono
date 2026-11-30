@@ -154,10 +154,7 @@ const toValidator = (target: RequestTarget, v: Validation<unknown, unknown>): Va
   isStandardSchema(v) ? { target, schema: v['~standard'].validate } : { target, fn: v }
 
 type RespondWith<E extends Env, P extends string, I extends Input, R, V> = {
-  /**
-   * Returns the same handler, but with `respond` converting the value to a Response.
-   * The middleware and the validation run as usual. A Response from the handler is returned as is.
-   */
+  /** Returns the same handler, but with `respond` converting the value to a Response */
   respondWith<Res extends Response>(
     respond: (c: Context<E, P, I>, value: V) => Res | Promise<Res>
   ): Handler<E, P, I, Promise<Extract<Awaited<R>, AnyResponse> | Res>>
@@ -269,8 +266,7 @@ const toResponse = (c: Context, result: unknown): Response | Promise<Response> =
  * and 500 for the response, so `onError` can handle it. Its `res` is a JSON response of
  * `{ error, issues }`, and its `cause` is `{ issues }` with the raw Standard Schema issues.
  *
- * `handler.respondWith(fn)` returns the same handler, but `fn` converts the value to a Response,
- * so the same handler can be returned as JSON on one route and rendered as a page on another.
+ * `handler.respondWith(fn)` returns the same handler, but `fn` converts the value to a Response.
  *
  * Middleware passed before the handler runs first, around the validation. Its Env flows into
  * the handler, so `c.get()` is typed. Otherwise, use `createFactory<Env>().defineHandler`, or
@@ -322,7 +318,6 @@ export const defineHandler: DefineHandler<any, any> = ((
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return (...args: any[]) => {
     const handler: (c: Context, input: unknown) => unknown = args[args.length - 1]
-    // Returns the value before it becomes a Response, or a Response to return as is
     const run = async (c: Context): Promise<unknown> => {
       const input: Record<string, unknown> = {}
       const failures: ValidationFailure[] = []
