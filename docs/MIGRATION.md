@@ -70,6 +70,18 @@ TrieRouter and PatternRouter did not match `/x*/y` to `/xz/y` before. In RegExpR
 
 `setSignedCookie()`, `getSignedCookie()`, `serializeSigned()` and `parseSigned()` now sign the cookie name together with the value. A value signed for one cookie name no longer verifies under another name. Signed cookies issued by v4 fail verification in v5, so users are treated as if the cookie were missing and the application should set it again. You can keep using the same secret.
 
+### JSX attributes accept a signal
+
+The attributes of the intrinsic elements accept a signal of `hono/jsx/signal`. So the type of an attribute in `JSX.IntrinsicElements` is now `T | SignalLike<T>`. If you read an attribute from the props typed with `JSX.IntrinsicElements`, narrow it first.
+
+```diff
+ const Link = (props: JSX.IntrinsicElements['a']) => {
+-  const isExternal = props.href?.startsWith('http')
++  const isExternal = typeof props.href === 'string' && props.href.startsWith('http')
+   return <a {...props} rel={isExternal ? 'noopener' : undefined} />
+ }
+```
+
 ### Runtime adapters moved to `@hono/*` packages
 
 The runtime adapters under `hono/<runtime>` are no longer bundled with `hono`. Install the corresponding package and import from it.
