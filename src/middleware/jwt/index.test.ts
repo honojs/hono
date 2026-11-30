@@ -446,8 +446,7 @@ describe('JWT', () => {
     app.use('/auth/*', jwt({ secret: 'a-secret', alg: 'HS256' }))
     app.get('/auth/*', (c) => c.text('Authorized'))
 
-    app.onError((c) => {
-      const e = c.error!
+    app.onError((e, c) => {
       if (e instanceof HTTPException && e.cause instanceof Error) {
         return c.json({ name: e.cause.name, message: e.cause.message }, 401)
       }
@@ -509,7 +508,7 @@ describe('JWT', () => {
       const req = new Request(url, {
         headers: new Headers({
           Cookie:
-            '__Host-cookie_name=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJtZXNzYWdlIjoiaGVsbG8gd29ybGQifQ.B54pAqIiLbu170tGQ1rY06Twv__0qSHTA0ioQPIOvFE.i2NSvtJOXOPS9NDL1u8dqTYmMrzcD4mNSws6P6qmeV0%3D; Path=/',
+            '__Host-cookie_name=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJtZXNzYWdlIjoiaGVsbG8gd29ybGQifQ.B54pAqIiLbu170tGQ1rY06Twv__0qSHTA0ioQPIOvFE.Qyac0GKAuLlD%2FmvCy0u5pKguAVhSRJkSbiwIr4H2aw4%3D; Path=/',
         }),
       })
       const res = await app.request(req)
@@ -561,7 +560,7 @@ describe('JWT', () => {
       const req = new Request(url, {
         headers: new Headers({
           Cookie:
-            'cookie_name=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJtZXNzYWdlIjoiaGVsbG8gd29ybGQifQ.B54pAqIiLbu170tGQ1rY06Twv__0qSHTA0ioQPIOvFE.i2NSvtJOXOPS9NDL1u8dqTYmMrzcD4mNSws6P6qmeV0%3D; Path=/',
+            'cookie_name=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJtZXNzYWdlIjoiaGVsbG8gd29ybGQifQ.B54pAqIiLbu170tGQ1rY06Twv__0qSHTA0ioQPIOvFE.ZTHJiwhFvOnsxwETNXWxJ65Ot7T%2FGFjPOfPuPz6KbDo%3D; Path=/',
         }),
       })
       const res = await app.request(req)
