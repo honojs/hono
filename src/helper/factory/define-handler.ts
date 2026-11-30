@@ -13,7 +13,7 @@ import type { HtmlEscaped } from '../../utils/html'
 import type { ContentfulStatusCode } from '../../utils/http-status'
 import type { JSONParsed } from '../../utils/types'
 import type { InferInput } from '../../validator/utils'
-import { getValidationTarget } from '../../validator/validator'
+import { getValidationTarget, multipartRegex, urlencodedRegex } from '../../validator/validator'
 
 type StandardSchemaIssue = {
   readonly message: string
@@ -72,10 +72,6 @@ type OutputOf<T> = T extends StandardSchema<any, infer O> ? O : Exclude<T, AnyRe
 
 type RequestTarget = keyof ValidationTargets
 
-/**
- * `body` is the request body as JSON or as a form, read by `Content-Type`,
- * for a form that is sent as either (a form with a file goes as multipart)
- */
 type Target = RequestTarget | 'body'
 
 type Targets = { [K in Target]: unknown }
@@ -160,13 +156,9 @@ const toValidationIssues = (issues: ReadonlyArray<StandardSchemaIssue>): Validat
       : { message }
   )
 
-/** `body` is read as a form when it is sent as one, and as JSON otherwise */
 const bodyTargetOf = (c: Context): 'form' | 'json' => {
-  const contentType = c.req.header('Content-Type')?.toLowerCase() ?? ''
-  return contentType.startsWith('multipart/form-data') ||
-    contentType.startsWith('application/x-www-form-urlencoded')
-    ? 'form'
-    : 'json'
+  const contentType = c.req.header('Content-Type') ?? ''
+  return multipartRegex.test(contentType) || urlencodedRegex.test(contentType) ? 'form' : 'json'
 }
 
 type Validator = {
@@ -272,9 +264,8 @@ const toResponse = (c: Context, result: unknown): Response | Promise<Response> =
  * With options, each request target (`param`, `query`, `json`, `form`, `header`, `cookie`)
  * is validated before the handler runs. The validated values are passed to the handler as
  * the second argument, and are also available through `c.req.valid()`.
- * `body` is the request body as JSON or as a form, read by `Content-Type`. A form value is a string
- * or a File, so write a schema that accepts both. It accepts a form from another site too, so use
- * the CSRF middleware when the user is authenticated with a cookie.
+ * `body` is the request body as JSON or as a form, read by `Content-Type`. It accepts a form
+ * from another site, so use the CSRF middleware with it.
  * A value returned from the handler is validated with `response` and returned as JSON.
  *
  * Each validation accepts a Standard Schema or a validation function.
