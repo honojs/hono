@@ -108,7 +108,7 @@ TrieRouter and PatternRouter did not match `/x*/y` to `/xz/y` before. In RegExpR
 
 ### Signed cookies include the cookie name in the signature
 
-`setSignedCookie()`, `getSignedCookie()`, `serializeSigned()` and `parseSigned()` now sign `name=value` instead of `value`. A value signed for one cookie name no longer verifies under another name. Signed cookies issued by v4 fail verification in v5, so users are treated as if the cookie were missing and the application should set it again.
+`setSignedCookie()`, `getSignedCookie()`, `serializeSigned()` and `parseSigned()` now sign the cookie name together with the value. A value signed for one cookie name no longer verifies under another name. Signed cookies issued by v4 fail verification in v5, so users are treated as if the cookie were missing and the application should set it again. You can keep using the same secret.
 
 ### Runtime adapters moved to `@hono/*` packages
 

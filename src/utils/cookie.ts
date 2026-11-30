@@ -41,15 +41,25 @@ const getCryptoKey = async (secret: string | BufferSource): Promise<CryptoKey> =
   return await crypto.subtle.importKey('raw', secretBuf, algorithm, false, ['sign', 'verify'])
 }
 
-const makeSignature = async (value: string, secret: string | BufferSource): Promise<string> => {
+// 0xFF never appears in UTF-8 (RFC 3629), so a signature made for a plain string, as in v4, never matches.
+// A cookie name can not contain "=", so the name and the value can not be confused.
+const signedData = (name: string, value: string): Uint8Array<ArrayBuffer> =>
+  new Uint8Array([0xff, ...new TextEncoder().encode(`${name}=${value}`)])
+
+const makeSignature = async (
+  name: string,
+  value: string,
+  secret: string | BufferSource
+): Promise<string> => {
   const key = await getCryptoKey(secret)
-  const signature = await crypto.subtle.sign(algorithm.name, key, new TextEncoder().encode(value))
+  const signature = await crypto.subtle.sign(algorithm.name, key, signedData(name, value))
   // the returned base64 encoded signature will always be 44 characters long and end with one or two equal signs
   return btoa(String.fromCharCode(...new Uint8Array(signature)))
 }
 
 const verifySignature = async (
   base64Signature: string,
+  name: string,
   value: string,
   secret: CryptoKey
 ): Promise<boolean> => {
@@ -59,7 +69,7 @@ const verifySignature = async (
     for (let i = 0, len = signatureBinStr.length; i < len; i++) {
       signature[i] = signatureBinStr.charCodeAt(i)
     }
-    return await crypto.subtle.verify(algorithm, secret, signature, new TextEncoder().encode(value))
+    return await crypto.subtle.verify(algorithm, secret, signature, signedData(name, value))
   } catch {
     return false
   }
@@ -163,7 +173,7 @@ export const parseSigned = async (
       continue
     }
 
-    const isVerified = await verifySignature(signature, `${key}=${signedValue}`, secretKey)
+    const isVerified = await verifySignature(signature, key, signedValue, secretKey)
     parsedCookie[key] = isVerified ? signedValue : false
   }
 
@@ -273,7 +283,7 @@ export const serializeSigned = async (
   secret: string | BufferSource,
   opt: CookieOptions = {}
 ): Promise<string> => {
-  const signature = await makeSignature(`${name}=${value}`, secret)
+  const signature = await makeSignature(name, value, secret)
   value = `${value}.${signature}`
   value = encodeURIComponent(value)
   return _serialize(name, value, opt)
