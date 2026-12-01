@@ -154,10 +154,16 @@ const toValidator = (target: RequestTarget, v: Validation<unknown, unknown>): Va
   isStandardSchema(v) ? { target, schema: v['~standard'].validate } : { target, fn: v }
 
 type RespondWith<E extends Env, P extends string, I extends Input, R, V> = {
-  /** Returns the same handler, but with `respond` converting the value to a Response */
+  /**
+   * Returns the same handler, but with `respond` converting what the handler returns to a Response.
+   * A Response from the handler is passed too.
+   */
   respondWith<Res extends Response>(
-    respond: (c: Context<E, P, I>, value: V) => Res | Promise<Res>
-  ): Handler<E, P, I, Promise<Extract<Awaited<R>, AnyResponse> | Res>>
+    respond: (
+      c: Context<E, P, I>,
+      value: V | Extract<Awaited<R>, AnyResponse>
+    ) => Res | Promise<Res>
+  ): Handler<E, P, I, Promise<Res>>
 }
 
 type ValidatedHandler<E extends Env, P extends string, T extends Targets, ResponseOut, R> = Handler<
@@ -307,7 +313,11 @@ export const defineHandler: DefineHandler<any, any> = ((
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): any => {
   if (typeof args[0] === 'function') {
-    return withRespond(args, async (c) => args[args.length - 1](c), toResponse)
+    return withRespond(
+      args,
+      async (c, respond) => respond(c, await args[args.length - 1](c)),
+      toResponse
+    )
   }
   const options = args[0]
   const validators = requestTargets
@@ -318,7 +328,7 @@ export const defineHandler: DefineHandler<any, any> = ((
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return (...args: any[]) => {
     const handler: (c: Context, input: unknown) => unknown = args[args.length - 1]
-    const run = async (c: Context): Promise<unknown> => {
+    const run = async (c: Context, respond: Respond): Promise<Response> => {
       const input: Record<string, unknown> = {}
       const failures: ValidationFailure[] = []
       const issues: { slot: string; issues: ReadonlyArray<StandardSchemaIssue> }[] = []
@@ -364,7 +374,7 @@ export const defineHandler: DefineHandler<any, any> = ((
         result = await result
       }
       if (result instanceof Response) {
-        return result
+        return respond(c, result)
       }
 
       if (response) {
@@ -387,12 +397,18 @@ export const defineHandler: DefineHandler<any, any> = ((
           }
         }
       }
-      return result
+      return respond(c, result)
     }
 
     // Readable from `app.routes`, e.g. by an OpenAPI generator
     return Object.assign(
-      withRespond(args, run, response ? (c, value) => c.json(value as never) : toResponse),
+      withRespond(
+        args,
+        run,
+        response
+          ? (c, value) => (value instanceof Response ? value : c.json(value as never))
+          : toResponse
+      ),
       { validations: options }
     )
   }
@@ -404,14 +420,10 @@ type Respond = (c: Context, value: unknown) => Response | Promise<Response>
 const withRespond = (
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   args: any[],
-  run: (c: Context) => Promise<unknown>,
+  run: (c: Context, respond: Respond) => Response | Promise<Response>,
   defaultRespond: Respond
 ) => {
-  const build = (respond: Respond) =>
-    compose(args, async (c) => {
-      const value = await run(c)
-      return value instanceof Response ? value : respond(c, value)
-    })
+  const build = (respond: Respond) => compose(args, async (c) => run(c, respond))
   return Object.assign(build(defaultRespond), { respondWith: build })
 }
 

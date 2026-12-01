@@ -627,6 +627,10 @@ describe('defineHandler', () => {
     const app = new Hono().get('/json', loader).get(
       '/page',
       loader.respondWith((c, value) => {
+        if (value instanceof Response) {
+          value.headers.set('X-Passed', 'yes')
+          return value
+        }
         expectTypeOf(value).toEqualTypeOf<{ at: Date; n: number }>()
         return c.html(`<p>${value.n} ${value.at instanceof Date}</p>`)
       })
@@ -652,10 +656,25 @@ describe('defineHandler', () => {
       expect(res.status).toBe(400)
     })
 
-    it('Should return a Response from the handler as it is', async () => {
+    it('Should pass a Response from the handler', async () => {
       const res = await app.request('/page?n=0')
       expect(res.status).toBe(302)
       expect(res.headers.get('Location')).toBe('/zero')
+      expect(res.headers.get('X-Passed')).toBe('yes')
+    })
+
+    it('Should not pass a Response from a validator', async () => {
+      const handler = defineHandler({ query: (_, c) => c.text('no', 400) })(() => ({ ok: true }))
+      const app = new Hono().get(
+        '/',
+        handler.respondWith((c, value) => {
+          expectTypeOf(value).toEqualTypeOf<{ ok: boolean }>()
+          return c.text('passed')
+        })
+      )
+      const res = await app.request('/')
+      expect(res.status).toBe(400)
+      expect(await res.text()).toBe('no')
     })
 
     it('Should pass the validated response', async () => {
