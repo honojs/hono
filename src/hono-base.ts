@@ -215,8 +215,17 @@ class Hono<
       if (app.errorHandler === errorHandler) {
         handler = r.handler
       } else {
-        handler = async (c: Context, next: Next) =>
-          (await compose([], app.errorHandler)(c, () => r.handler(c, next))).res
+        handler = async (c: Context, next: Next) => {
+          // `c.errorHandler` is read-only for users
+          const writable = c as { errorHandler: ErrorHandler | undefined }
+          const outer = c.errorHandler
+          writable.errorHandler = app.errorHandler as ErrorHandler
+          try {
+            return (await compose([], app.errorHandler)(c, () => r.handler(c, next))).res
+          } finally {
+            writable.errorHandler = outer
+          }
+        }
         ;(handler as any)[COMPOSED_HANDLER] = r.handler
       }
 
@@ -335,6 +344,7 @@ class Hono<
       env,
       executionCtx,
       notFoundHandler: this.#notFoundHandler,
+      errorHandler: this.errorHandler,
     })
 
     // Do not `compose` if it has only one handler

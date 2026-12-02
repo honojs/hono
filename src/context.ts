@@ -2,6 +2,7 @@ import { HonoRequest } from './request'
 import type { Result } from './router'
 import type {
   Env,
+  ErrorHandler,
   FetchEventLike,
   H,
   Input,
@@ -287,6 +288,10 @@ type ContextOptions<E extends Env> = {
    * Handler for not found responses.
    */
   notFoundHandler?: NotFoundHandler<E>
+  /**
+   * Handler for errors.
+   */
+  errorHandler?: ErrorHandler<E>
   matchResult?: Result<[H, RouterRoute]>
   path?: string
 }
@@ -339,6 +344,13 @@ export class Context<
 > {
   #rawRequest: Request
   #req: HonoRequest<P, I['out']> | undefined
+  /**
+   * The error handler of the app that handles the current route.
+   * A handler called without the app, such as one made by `composeHandlers()`, uses it.
+   *
+   * @internal
+   */
+  readonly errorHandler: ErrorHandler<E> | undefined
   /**
    * `.env` can get bindings (environment variables, secrets, KV namespaces, D1 database, R2 bucket etc.) in Cloudflare Workers.
    *
@@ -395,6 +407,7 @@ export class Context<
       this.#executionCtx = options.executionCtx
       this.env = options.env
       this.#notFoundHandler = options.notFoundHandler
+      this.errorHandler = options.errorHandler
       this.#path = options.path
       this.#matchResult = options.matchResult
     }
