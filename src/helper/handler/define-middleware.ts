@@ -14,9 +14,11 @@ import type { Env, HandlerResponse, Input, MiddlewareHandler } from '../../types
  * ```
  */
 export const defineMiddleware = <
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   E extends Env = any,
   P extends string = string,
   I extends Input = {},
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   R extends HandlerResponse<any> | void = void,
 >(
   middleware: MiddlewareHandler<E, P, I, R extends void ? Response : R>

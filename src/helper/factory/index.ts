@@ -14,9 +14,9 @@ import type {
   IntersectNonAnyTypes,
   MiddlewareHandler,
 } from '../../types'
-import { defineHandler } from './define-handler'
-import type { DefineHandler } from './define-handler'
-import { defineMiddleware } from './define-middleware'
+import { defineHandler } from '../handler/define-handler'
+import type { DefineHandler } from '../handler/define-handler'
+import { defineMiddleware } from '../handler/define-middleware'
 
 type InitApp<E extends Env = Env> = (app: Hono<E>) => void
 

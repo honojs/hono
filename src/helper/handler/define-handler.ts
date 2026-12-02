@@ -5,7 +5,6 @@ import type {
   FormValue,
   Handler,
   IntersectNonAnyTypes,
-  MiddlewareHandler,
   TypedResponse,
   ValidationTargets,
 } from '../../types'
