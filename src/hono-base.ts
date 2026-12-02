@@ -25,7 +25,7 @@ import type {
   RouterRoute,
   Schema,
 } from './types'
-import { COMPOSED_HANDLER } from './utils/constants'
+import { COMPOSED_HANDLER, HANDLER_PARTS } from './utils/constants'
 import { getPath, getPathNoStrict, mergePath } from './utils/url'
 
 const notFoundHandler: NotFoundHandler = (c) => {
@@ -290,6 +290,12 @@ class Hono<
   }
 
   #addRoute(method: string, path: string, handler: H, baseRoutePath?: string): void {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const parts: H[] | undefined = (handler as any)[HANDLER_PARTS]
+    if (parts) {
+      parts.forEach((part) => this.#addRoute(method, path, part, baseRoutePath))
+      return
+    }
     path = mergePath(this._basePath, path)
     const r: RouterRoute = {
       basePath:

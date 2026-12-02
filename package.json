@@ -289,6 +289,10 @@
       "types": "./dist/helper/factory/index.d.ts",
       "default": "./dist/helper/factory/index.js"
     },
+    "./handler": {
+      "types": "./dist/helper/handler/index.d.ts",
+      "default": "./dist/helper/handler/index.js"
+    },
     "./serve-static": {
       "types": "./dist/middleware/serve-static/index.d.ts",
       "default": "./dist/middleware/serve-static/index.js"

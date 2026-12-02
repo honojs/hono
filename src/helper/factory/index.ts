@@ -16,8 +16,10 @@ import type {
 } from '../../types'
 import { defineHandler } from './define-handler'
 import type { DefineHandler } from './define-handler'
+import { defineMiddleware } from './define-middleware'
 
-export { defineHandler }
+export { defineHandler, defineMiddleware }
+export { composeHandlers } from './compose-handlers'
 export type { StandardSchema, ValidationIssue, ValidationFailure } from './define-handler'
 
 type InitApp<E extends Env = Env> = (app: Hono<E>) => void
@@ -381,28 +383,6 @@ export const createFactory = <E extends Env = Env, P extends string = string>(in
   initApp?: InitApp<E>
   defaultAppOptions?: HonoOptions<E>
 }): Factory<E, P> => new Factory<E, P>(init)
-
-/**
- * `defineMiddleware()` defines a middleware with the types.
- *
- * @see {@link https://hono.dev/docs/helpers/factory#definemiddleware}
- *
- * @example
- * ```ts
- * const auth = defineMiddleware<{ Variables: { user: User } }>(async (c, next) => {
- *   c.set('user', await getUser(c))
- *   await next()
- * })
- * ```
- */
-export const defineMiddleware = <
-  E extends Env = any,
-  P extends string = string,
-  I extends Input = {},
-  R extends HandlerResponse<any> | void = void,
->(
-  middleware: MiddlewareHandler<E, P, I, R extends void ? Response : R>
-): MiddlewareHandler<E, P, I, R extends void ? Response : R> => middleware
 
 /**
  * @deprecated Use `defineMiddleware()` instead. It will be removed in the next major version.

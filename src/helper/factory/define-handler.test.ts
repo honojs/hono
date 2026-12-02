@@ -606,6 +606,88 @@ describe('defineHandler', () => {
       expect(res.headers.get('X-After')).toBe('yes')
       expect(await res.json()).toEqual({ ok: true })
     })
+
+    describe('errors', () => {
+      const seen: { status: number; error: string | undefined }[] = []
+      const after = defineMiddleware(async (c, next) => {
+        await next()
+        seen.push({ status: c.res.status, error: c.error?.message })
+        c.header('X-After', 'yes')
+      })
+      const boom = () => {
+        throw new Error('boom')
+      }
+      beforeEach(() => {
+        seen.length = 0
+      })
+
+      it('Should run the code after next() when the handler throws, as app.get() does', async () => {
+        for (const app of [
+          new Hono().get('/', after, boom),
+          new Hono().get('/', defineHandler(after, boom)),
+          new Hono().get('/', defineHandler({})(after, boom)),
+        ]) {
+          const onError = vi.fn((_e: Error, c: Context) => c.text('handled', 500))
+          app.onError(onError)
+          seen.length = 0
+          const res = await app.request('/')
+          expect(res.status).toBe(500)
+          expect(await res.text()).toBe('handled')
+          expect(res.headers.get('X-After')).toBe('yes')
+          expect(seen).toEqual([{ status: 500, error: 'boom' }])
+          expect(onError).toHaveBeenCalledTimes(1)
+        }
+      })
+
+      it('Should run it when the request validation fails', async () => {
+        const app = new Hono().get(
+          '/',
+          defineHandler({ query: z.object({ n: z.string() }) })(after, () => ({ ok: true }))
+        )
+        const res = await app.request('/')
+        expect(res.status).toBe(400)
+        expect(res.headers.get('X-After')).toBe('yes')
+        expect(seen).toEqual([{ status: 400, error: expect.any(String) }])
+      })
+
+      it('Should run it when a middleware after it throws', async () => {
+        const deny = defineMiddleware(async () => {
+          throw new Error('deny')
+        })
+        const app = new Hono().get('/', defineHandler(after, deny, boom))
+        const res = await app.request('/')
+        expect(res.status).toBe(500)
+        expect(seen).toEqual([{ status: 500, error: 'deny' }])
+      })
+
+      it('Should use onError of a sub app', async () => {
+        const sub = new Hono().get('/', defineHandler(after, boom))
+        sub.onError((_e, c) => c.text('sub', 500))
+        const app = new Hono().route('/sub', sub)
+        app.onError((_e, c) => c.text('root', 500))
+        const res = await app.request('/sub')
+        expect(await res.text()).toBe('sub')
+        expect(res.headers.get('X-After')).toBe('yes')
+      })
+    })
+
+    it('Should keep `validations` readable from app.routes', () => {
+      const options = { query: z.object({ n: z.string() }) }
+      const app = new Hono().get(
+        '/',
+        defineHandler(options)(requireAuth, () => ({ ok: true }))
+      )
+      expect(app.routes.map((r) => (r.handler as { validations?: unknown }).validations)).toEqual([
+        undefined,
+        options,
+      ])
+    })
+
+    it('Should work when it is called without an app', async () => {
+      const handler = defineHandler(requireAuth, (c) => ({ id: c.get('userId') }))
+      const app = new Hono().get('/', (c, next) => handler(c as never, next))
+      expect(await (await app.request('/')).json()).toEqual({ id: 'u1' })
+    })
   })
 
   describe('RPC types', () => {
