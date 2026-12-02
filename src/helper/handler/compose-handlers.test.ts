@@ -80,6 +80,21 @@ describe('composeHandlers', () => {
     expect(res.headers.get('X-After')).toBe('yes')
   })
 
+  it('Should call the next handler when only middleware are called without an app', async () => {
+    const both = composeHandlers(auth, count)
+    const app = new Hono()
+      .use((c, next) => both(c as never, next))
+      .get('/', (c) => {
+        order.push('handler')
+        return c.text('ok')
+      })
+    const res = await app.request('/')
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('ok')
+    expect(res.headers.get('X-After')).toBe('yes')
+    expect(order).toEqual(['auth:before', 'count', 'handler', 'auth:after:200'])
+  })
+
   describe('Error handling when it is called without an app', () => {
     const boom = composeHandlers(auth, () => {
       throw new Error('boom')

@@ -8,6 +8,7 @@ import type {
   Input,
   IntersectNonAnyTypes,
   MiddlewareHandler,
+  Next,
 } from '../../types'
 import { HANDLER_PARTS } from '../../utils/constants'
 
@@ -65,8 +66,11 @@ export const composeHandlers: ComposeHandlers<any, any> = (...handlers: H[]): an
   }
   // Used only when it is called without the app.
   // It handles an error as the app does, so the code after `await next()` runs
-  const composed = async (c: Context): Promise<Response> => {
+  const composed = async (c: Context, next?: Next): Promise<Response> => {
     const dispatch = async (i: number): Promise<void> => {
+      if (i === handlers.length) {
+        return next?.()
+      }
       let res
       try {
         res = await handlers[i](c, () => dispatch(i + 1))
