@@ -1,6 +1,6 @@
 import { expectTypeOf } from 'vitest'
 import * as z from 'zod/v4'
-import { createFactory, defineMiddleware } from '.'
+import { createFactory } from '.'
 import { hc } from '../../client'
 import type { InferResponseType } from '../../client'
 import type { Context } from '../../context'
@@ -10,6 +10,7 @@ import { jsx } from '../../jsx'
 import { html } from '../html'
 import { defineHandler } from './define-handler'
 import type { StandardSchema } from './define-handler'
+import { defineMiddleware } from './define-middleware'
 
 type Issue = { message: string; path?: PropertyKey[] }
 

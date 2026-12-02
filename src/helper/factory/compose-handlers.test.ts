@@ -1,9 +1,10 @@
 import { expectTypeOf } from 'vitest'
-import { composeHandlers, defineMiddleware } from '.'
 import { hc } from '../../client'
 import type { InferResponseType } from '../../client'
 import { Hono } from '../../hono'
 import { validator } from '../../validator'
+import { composeHandlers } from './compose-handlers'
+import { defineMiddleware } from './define-middleware'
 
 describe('composeHandlers', () => {
   const order: string[] = []

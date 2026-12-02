@@ -18,10 +18,6 @@ import { defineHandler } from './define-handler'
 import type { DefineHandler } from './define-handler'
 import { defineMiddleware } from './define-middleware'
 
-export { defineHandler, defineMiddleware }
-export { composeHandlers } from './compose-handlers'
-export type { StandardSchema, ValidationIssue, ValidationFailure } from './define-handler'
-
 type InitApp<E extends Env = Env> = (app: Hono<E>) => void
 
 export interface CreateHandlersInterface<E extends Env, P extends string> {
@@ -385,6 +381,6 @@ export const createFactory = <E extends Env = Env, P extends string = string>(in
 }): Factory<E, P> => new Factory<E, P>(init)
 
 /**
- * @deprecated Use `defineMiddleware()` instead. It will be removed in the next major version.
+ * @deprecated Use `defineMiddleware()` in `hono/handler` instead. It will be removed in the next major version.
  */
 export const createMiddleware = defineMiddleware
