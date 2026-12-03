@@ -21,9 +21,14 @@ export type ValidationFunction<
   c: Context<E, P>
 ) => OutputType | TypedResponse | Promise<OutputType> | Promise<TypedResponse>
 
-const jsonRegex = /^application\/([a-z-\.]+\+)?json(;\s*[a-zA-Z0-9\-]+\=([^;]+))*$/i
-export const multipartRegex = /^multipart\/form-data(;\s?boundary=[a-zA-Z0-9'"()+_,\-./:=?]+)?$/i
-export const urlencodedRegex = /^application\/x-www-form-urlencoded(;\s*[a-zA-Z0-9\-]+\=([^;]+))*$/i
+const jsonRegex = /^application\/([\w.-]+\+)?json$/i
+// Decide by the media type alone, like `parseBody()`, so that the two can never disagree on a body
+const getMediaType = (contentType: string | undefined): string =>
+  contentType ? contentType.split(';')[0].trim().toLowerCase() : ''
+export const isFormContentType = (contentType: string | undefined): boolean => {
+  const mediaType = getMediaType(contentType)
+  return mediaType === 'multipart/form-data' || mediaType === 'application/x-www-form-urlencoded'
+}
 
 export type ExtractValidationResponse<VF> = VF extends (value: any, c: any) => infer R
   ? R extends Promise<infer PR>
@@ -55,20 +60,17 @@ export const getValidationTarget = (
 
   switch (target) {
     case 'json':
-      if (!contentType || !jsonRegex.test(contentType)) {
+      if (!jsonRegex.test(getMediaType(contentType))) {
         return {}
       }
       return c.req.json().catch(() => {
         throw new HTTPException(400, { message: 'Malformed JSON in request body' })
       })
     case 'form': {
-      if (
-        !contentType ||
-        !(multipartRegex.test(contentType) || urlencodedRegex.test(contentType))
-      ) {
+      if (!isFormContentType(contentType)) {
         return {}
       }
-      return getForm(c, contentType)
+      return getForm(c, contentType!)
     }
     case 'query':
       return Object.fromEntries(

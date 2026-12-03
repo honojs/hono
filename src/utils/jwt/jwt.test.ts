@@ -11,6 +11,7 @@ import {
   JwtAlgorithmNotAllowed,
   JwtAlgorithmNotImplemented,
   JwtAlgorithmRequired,
+  JwtHeaderInvalid,
   JwtPayloadRequiresAud,
   JwtSymmetricAlgorithmNotAllowed,
   JwtTokenAudience,
@@ -58,6 +59,35 @@ describe('isTokenHeader', () => {
 
     expect(JWT.isTokenHeader(invalidTokenHeader)).toBe(false)
   })
+
+  it('accepts JWT in any case, with or without the application/ prefix, by default', () => {
+    for (const typ of ['JWT', 'jwt', 'application/jwt', 'Application/JWT']) {
+      expect(JWT.isTokenHeader({ alg: AlgorithmTypes.HS256, typ })).toBe(true)
+    }
+  })
+
+  it('rejects another typ by default', () => {
+    for (const typ of ['at+jwt', 'application/at+jwt', 'JWT ', 1, null]) {
+      expect(JWT.isTokenHeader({ alg: AlgorithmTypes.HS256, typ })).toBe(false)
+    }
+  })
+
+  it('accepts only the expected typ when one is given', () => {
+    for (const typ of ['at+jwt', 'AT+JWT', 'application/at+jwt']) {
+      expect(JWT.isTokenHeader({ alg: AlgorithmTypes.HS256, typ }, 'at+jwt')).toBe(true)
+    }
+    expect(JWT.isTokenHeader({ alg: AlgorithmTypes.HS256, typ: 'JWT' }, 'at+jwt')).toBe(false)
+    expect(JWT.isTokenHeader({ alg: AlgorithmTypes.HS256 }, 'at+jwt')).toBe(false)
+  })
+
+  it('accepts any of several expected typ values', () => {
+    const expected = ['JWT', 'at+jwt']
+    expect(JWT.isTokenHeader({ alg: AlgorithmTypes.HS256, typ: 'at+jwt' }, expected)).toBe(true)
+    expect(JWT.isTokenHeader({ alg: AlgorithmTypes.HS256, typ: 'JWT' }, expected)).toBe(true)
+    expect(JWT.isTokenHeader({ alg: AlgorithmTypes.HS256, typ: 'secevent+jwt' }, expected)).toBe(
+      false
+    )
+  })
 })
 
 describe('JWT', () => {
@@ -97,6 +127,78 @@ describe('JWT', () => {
     const err = await JWT.verify(tok, 'a-secret', AlgorithmTypes.HS256).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(JwtTokenInvalid)
     expect(err).toHaveProperty('message', `invalid JWT token: ${tok}`)
+  })
+
+  it('JwtTokenInvalid for a signature containing whitespace', async () => {
+    const secret = 'a-secret'
+    const tok = await JWT.sign({ message: 'hello world' }, secret)
+    expect(await JWT.verify(tok, secret, AlgorithmTypes.HS256)).toEqual({ message: 'hello world' })
+    for (const malformed of [
+      `${tok}\n`,
+      `${tok} `,
+      `${tok}\t`,
+      `${tok.slice(0, -1)} ${tok.slice(-1)}`,
+    ]) {
+      const err = await JWT.verify(malformed, secret, AlgorithmTypes.HS256).catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(JwtTokenInvalid)
+    }
+  })
+
+  it.each([AlgorithmTypes.HS256, AlgorithmTypes.HS512])(
+    'JwtTokenInvalid for a non-canonical %s signature',
+    async (alg) => {
+      const secret = 'a-secret'
+      const tok = await JWT.sign({ message: 'hello world' }, secret, alg)
+      expect(await JWT.verify(tok, secret, alg)).toEqual({ message: 'hello world' })
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+      const last = alphabet[alphabet.indexOf(tok.slice(-1)) ^ 1]
+      for (const malformed of [`${tok}=`, `${tok}==`, `${tok.slice(0, -1)}${last}`]) {
+        const err = await JWT.verify(malformed, secret, alg).catch((e: unknown) => e)
+        expect(err).toBeInstanceOf(JwtTokenInvalid)
+      }
+    }
+  )
+
+  it('JwtHeaderInvalid for a header with crit', async () => {
+    const secret = 'a-secret'
+    const encode = (s: string) => encodeBase64Url(utf8Encoder.encode(s).buffer).replace(/=/g, '')
+    const signingInput = `${encode('{"alg":"HS256","typ":"JWT","crit":["exp"],"exp":1}')}.${encode('{"message":"hello"}')}`
+    const signature = await signing(secret, AlgorithmTypes.HS256, utf8Encoder.encode(signingInput))
+    const tok = `${signingInput}.${encodeBase64Url(signature).replace(/=/g, '')}`
+    const err = await JWT.verify(tok, secret, AlgorithmTypes.HS256).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(JwtHeaderInvalid)
+  })
+
+  describe('typ', () => {
+    const secret = 'a-secret'
+    const makeToken = async (typ: string) => {
+      const encode = (s: string) => encodeBase64Url(utf8Encoder.encode(s).buffer).replace(/=/g, '')
+      const signingInput = `${encode(JSON.stringify({ alg: 'HS256', typ }))}.${encode('{"message":"hello"}')}`
+      const signature = await signing(
+        secret,
+        AlgorithmTypes.HS256,
+        utf8Encoder.encode(signingInput)
+      )
+      return `${signingInput}.${encodeBase64Url(signature).replace(/=/g, '')}`
+    }
+
+    it('JwtHeaderInvalid for an access token unless its typ is expected', async () => {
+      const tok = await makeToken('at+jwt')
+      const err = await JWT.verify(tok, secret, AlgorithmTypes.HS256).catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(JwtHeaderInvalid)
+      expect(await JWT.verify(tok, secret, { alg: AlgorithmTypes.HS256, typ: 'at+jwt' })).toEqual({
+        message: 'hello',
+      })
+    })
+
+    it('JwtHeaderInvalid for a plain JWT when at+jwt is expected', async () => {
+      const tok = await makeToken('JWT')
+      const err = await JWT.verify(tok, secret, {
+        alg: AlgorithmTypes.HS256,
+        typ: 'at+jwt',
+      }).catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(JwtHeaderInvalid)
+    })
   })
 
   it('JwtTokenSignatureMismatched for an empty signature', async () => {
@@ -1068,7 +1170,7 @@ describe('verifyWithJwks header.alg fallback', () => {
       headerAlg,
       utf8Encoder.encode(signingInput)
     )
-    const signature = encodeBase64Url(signatureBuffer)
+    const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '')
 
     const token = `${encodedHeader}.${encodedPayload}.${signature}`
 
@@ -1105,7 +1207,7 @@ describe('verifyWithJwks security', () => {
     const signingInput = `${encodedHeader}.${encodedPayload}`
 
     const signatureBuffer = await signing(secret, 'HS256', utf8Encoder.encode(signingInput))
-    const signature = encodeBase64Url(signatureBuffer)
+    const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '')
 
     const token = `${encodedHeader}.${encodedPayload}.${signature}`
 
@@ -1137,7 +1239,7 @@ describe('verifyWithJwks security', () => {
     const signingInput = `${encodedHeader}.${encodedPayload}`
 
     const signatureBuffer = await signing(secret, 'HS384', utf8Encoder.encode(signingInput))
-    const signature = encodeBase64Url(signatureBuffer)
+    const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '')
 
     const token = `${encodedHeader}.${encodedPayload}.${signature}`
 
@@ -1169,7 +1271,7 @@ describe('verifyWithJwks security', () => {
     const signingInput = `${encodedHeader}.${encodedPayload}`
 
     const signatureBuffer = await signing(secret, 'HS512', utf8Encoder.encode(signingInput))
-    const signature = encodeBase64Url(signatureBuffer)
+    const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '')
 
     const token = `${encodedHeader}.${encodedPayload}.${signature}`
 
@@ -1218,7 +1320,7 @@ describe('verifyWithJwks security', () => {
       'RS256',
       utf8Encoder.encode(signingInput)
     )
-    const signature = encodeBase64Url(signatureBuffer)
+    const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '')
 
     const token = `${encodedHeader}.${encodedPayload}.${signature}`
 
@@ -1265,7 +1367,7 @@ describe('verifyWithJwks security', () => {
       'RS256',
       utf8Encoder.encode(signingInput)
     )
-    const signature = encodeBase64Url(signatureBuffer)
+    const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '')
 
     const token = `${encodedHeader}.${encodedPayload}.${signature}`
 
@@ -1314,7 +1416,7 @@ describe('verifyWithJwks security', () => {
     // Attacker would sign with the public key bytes as HMAC secret
     // We don't need to actually sign for this test - just verify rejection
     const signatureBuffer = await signing('fake-secret', 'HS256', utf8Encoder.encode(signingInput))
-    const signature = encodeBase64Url(signatureBuffer)
+    const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '')
 
     const token = `${encodedHeader}.${encodedPayload}.${signature}`
 
@@ -1364,7 +1466,7 @@ describe('verifyWithJwks algorithm whitelist', () => {
       'RS256',
       utf8Encoder.encode(signingInput)
     )
-    const signature = encodeBase64Url(signatureBuffer)
+    const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '')
 
     const token = `${encodedHeader}.${encodedPayload}.${signature}`
 
@@ -1412,7 +1514,7 @@ describe('verifyWithJwks algorithm whitelist', () => {
       'RS256',
       utf8Encoder.encode(signingInput)
     )
-    const signature = encodeBase64Url(signatureBuffer)
+    const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '')
 
     const token = `${encodedHeader}.${encodedPayload}.${signature}`
 
@@ -1451,7 +1553,7 @@ describe('verifyWithJwks algorithm whitelist', () => {
     const signingInput = `${encodedHeader}.${encodedPayload}`
 
     const signatureBuffer = await signing(secret, 'HS256', utf8Encoder.encode(signingInput))
-    const signature = encodeBase64Url(signatureBuffer)
+    const signature = encodeBase64Url(signatureBuffer).replace(/=/g, '')
 
     const token = `${encodedHeader}.${encodedPayload}.${signature}`
 

@@ -409,7 +409,11 @@ const findInsertBefore = (node: Node | undefined): SupportedElement | Text | und
 
 const removeNode = (node: Node): void => {
   if (!isNodeString(node)) {
-    node[DOM_STASH]?.[1][STASH_EFFECT]?.forEach((data: EffectData) => data[2]?.())
+    const stash = node[DOM_STASH]
+    if (stash?.[1][STASH_EFFECT]) {
+      stash[1][STASH_EFFECT].forEach((data: EffectData) => data[2]?.())
+      delete stash[1][STASH_EFFECT]
+    }
 
     refCleanupMap.get(node.e as Element)?.()
     const bindings = signalBindingMap.get(node.e as Element)
@@ -519,11 +523,12 @@ const applyNodeObject = (node: NodeObject, container: Container, isNew: boolean)
           })
         }
       } else {
+        const isCreated = !child.e
         el = child.e ||= child.n
           ? (document.createElementNS(child.n, child.tag as string) as SVGElement | MathMLElement)
           : document.createElement(child.tag as string)
 
-        applyProps(el as HTMLElement, child.props, child.pP)
+        applyProps(el as HTMLElement, child.props, isCreated ? undefined : child.pP)
         applyNodeObject(child, el as HTMLElement, isNewLocal)
         if (child.tag === 'select') {
           applySelectValue(el as HTMLSelectElement, child.props)
@@ -747,6 +752,11 @@ export const build = (context: Context, node: NodeObject, children?: Child[]): v
         prevNode = child
       }
     }
+    if (prevNode && !prevNode.s) {
+      for (let p = prevNode; p && !isNodeString(p); p = p.vC?.at(-1) as NodeObject) {
+        p.nN = node.nN
+      }
+    }
     oldVChildren = oldChildrenByKey ? [...oldChildrenByKey.values()] : oldVChildren
     node.vR = buildWithPreviousChildren ? [...node.vC, ...(oldVChildren || [])] : oldVChildren || []
     node.vC = vChildren
@@ -791,7 +801,8 @@ export const build = (context: Context, node: NodeObject, children?: Child[]): v
           build(context, errorHandlerNode, [fallback])
           if (
             (errorHandler.length === 1 || context !== errorHandlerContext) &&
-            errorHandlerNode.c
+            errorHandlerNode.c &&
+            !context[5]!.some(([, , n]) => n === errorHandlerNode)
           ) {
             // render error boundary immediately
             apply(errorHandlerNode, errorHandlerNode.c as Container, false)

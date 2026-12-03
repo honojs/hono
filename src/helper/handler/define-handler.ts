@@ -13,7 +13,7 @@ import type { HtmlEscaped } from '../../utils/html'
 import type { ContentfulStatusCode } from '../../utils/http-status'
 import type { JSONParsed } from '../../utils/types'
 import type { InferInput } from '../../validator/utils'
-import { getValidationTarget, multipartRegex, urlencodedRegex } from '../../validator/validator'
+import { getValidationTarget, isFormContentType } from '../../validator/validator'
 import { composeHandlers } from './compose-handlers'
 import type { AnyMiddleware, MiddlewareEnvs } from './compose-handlers'
 
@@ -149,10 +149,8 @@ const toValidationIssues = (issues: ReadonlyArray<StandardSchemaIssue>): Validat
       : { message }
   )
 
-const bodyTargetOf = (c: Context): 'form' | 'json' => {
-  const contentType = c.req.header('Content-Type') ?? ''
-  return multipartRegex.test(contentType) || urlencodedRegex.test(contentType) ? 'form' : 'json'
-}
+const bodyTargetOf = (c: Context): 'form' | 'json' =>
+  isFormContentType(c.req.header('Content-Type')) ? 'form' : 'json'
 
 type Validator = {
   target: Target

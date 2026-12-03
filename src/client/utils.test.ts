@@ -21,9 +21,52 @@ describe('mergePath', () => {
     expect(mergePath('http://localhost/', 'api')).toBe('http://localhost/api')
     expect(mergePath('http://localhost/', '/')).toBe('http://localhost/')
   })
+
+  it('Should remove trailing slashes of the base', () => {
+    expect(mergePath('http://localhost///', '/api')).toBe('http://localhost/api')
+    expect(mergePath('/', '/api')).toBe('/api')
+    expect(mergePath('', '/api')).toBe('/api')
+  })
+
+  it('Should not be slow with many slashes in the base', () => {
+    const base = '/'.repeat(100000) + 'a'
+    const start = performance.now()
+    expect(mergePath(base, '/api')).toBe(base + '/api')
+    expect(performance.now() - start).toBeLessThan(100)
+  })
 })
 
 describe('replaceUrlParams', () => {
+  it.each([
+    ['//example.com/path', '/example.com/path'],
+    ['/example.com/path', '/example.com/path'],
+    ['\\\\example.com/path', '/example.com/path'],
+    ['\\/example.com/path', '/example.com/path'],
+    ['\t/example.com/path', '/example.com/path'],
+    ['/\n/example.com/path', '/example.com/path'],
+  ])('Should not make a URL of another host from the param %j', (id, expected) => {
+    expect(replaceUrlParam('/:id', { id })).toBe(expected)
+  })
+
+  it('Should not make a URL of another host from two params', () => {
+    expect(replaceUrlParam('/:a/:b', { a: '/', b: 'example.com/path' })).toBe('/example.com/path')
+    expect(replaceUrlParam('/:a?/:b', { a: undefined, b: '/example.com/path' })).toBe(
+      '/example.com/path'
+    )
+  })
+
+  it('Should keep slashes in a param which do not change the host', () => {
+    expect(replaceUrlParam('/files/:path', { path: '//a//b' })).toBe('/files///a//b')
+    expect(replaceUrlParam('http://localhost/:id', { id: '//example.com' })).toBe(
+      'http://localhost///example.com'
+    )
+    expect(replaceUrlParam('/:id', { id: 'a//b' })).toBe('/a//b')
+  })
+
+  it('Should keep a base URL which starts with two slashes', () => {
+    expect(replaceUrlParam('//api.example.com/:id', { id: '123' })).toBe('//api.example.com/123')
+  })
+
   it('Should replace correctly', () => {
     const url = 'http://localhost/posts/:postId/comments/:commentId'
     const params = {
@@ -208,12 +251,29 @@ describe('deepMerge', () => {
       timeout: 2,
     })
   })
+
+  it('should replace a class instance instead of merging it', () => {
+    const target = { signal: new AbortController().signal }
+    const source = { signal: new AbortController().signal }
+    const result = deepMerge(target, source)
+    expect(result.signal).toBe(source.signal)
+    expect(result.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('should merge a null-prototype object', () => {
+    const target = { headers: Object.assign(Object.create(null), { a: '1' }) }
+    const source = { headers: { b: '2' } }
+    expect(deepMerge(target, source).headers).toEqual({ a: '1', b: '2' })
+  })
 })
 
 describe('parseResponse', async () => {
   const _app = new Hono()
     .get('/text', (c) => c.text('hi'))
     .get('/json', (c) => c.json({ message: 'hi' }))
+    .get('/json-ows', (c) =>
+      c.json({ message: 'hi' }, 200, { 'Content-Type': 'application/json ; charset=utf-8' })
+    )
     .get('/might-error-json', (c) => {
       if (Math.random() > 0.5) {
         return c.json({ error: 'error' }, 500)
@@ -250,6 +310,12 @@ describe('parseResponse', async () => {
     }),
     http.get('http://localhost/json', () => {
       return HttpResponse.json({ message: 'hi' })
+    }),
+    http.get('http://localhost/json-ows', () => {
+      return HttpResponse.json(
+        { message: 'hi' },
+        { headers: { 'content-type': 'application/json ; charset=utf-8' } }
+      )
     }),
     http.get('http://localhost/might-error-json', () => {
       if (Math.random() > 0.5) {
@@ -320,6 +386,10 @@ describe('parseResponse', async () => {
       const result = await parseResponse(client.json.$get())
       expect(result).toEqual({ message: 'hi' })
       type _verify = Expect<Equal<typeof result, { message: string }>>
+    }),
+    it('should auto parse the json response - whitespace before a parameter', async () => {
+      const result = await parseResponse(client['json-ows'].$get())
+      expect(result).toEqual({ message: 'hi' })
     }),
     it('should auto parse the json response - sync fetch', async () => {
       const result = await parseResponse(await client.json.$get())

@@ -161,6 +161,14 @@ describe('JSX middleware', () => {
 })
 
 describe('render to string', () => {
+  it.each([{ length: Infinity }, { length: 3 }, { foo: 'bar' }])(
+    'Should render nothing for a plain object child - %j',
+    (child) => {
+      const template = <div>{child as unknown as string}</div>
+      expect(template.toString()).toBe('<div></div>')
+    }
+  )
+
   it('Nested array', () => {
     const template = (
       <p>
@@ -225,6 +233,35 @@ describe('render to string', () => {
     const AsyncItems = async () => [<span>a</span>, <span>b</span>]
     const template = <AsyncItems />
     expect((await template.toString()).toString()).toBe('<span>a</span><span>b</span>')
+  })
+
+  it.each([
+    [null, '<div></div>'],
+    [undefined, '<div></div>'],
+    [false, '<div></div>'],
+    [true, '<div></div>'],
+    [0, '<div>0</div>'],
+    [1, '<div>1</div>'],
+    ['text', '<div>text</div>'],
+  ])('Component returning %s, sync and async', async (value, expected) => {
+    const SyncValue = () => value
+    const AsyncValue = async () => value
+    expect(
+      (
+        <div>
+          <SyncValue />
+        </div>
+      ).toString()
+    ).toBe(expected)
+    expect(
+      (
+        await (
+          <div>
+            <AsyncValue />
+          </div>
+        ).toString()
+      ).toString()
+    ).toBe(expected)
   })
 
   it('Async component returning an array of async components', async () => {
@@ -478,6 +515,12 @@ describe('render to string', () => {
 
     it('should be ignored used in ref props', () => {
       const ref = () => {}
+      const template = <div ref={ref}>Content</div>
+      expect(template.toString()).toBe('<div>Content</div>')
+    })
+
+    it('should be ignored used in ref props with a ref object', () => {
+      const ref = { current: null }
       const template = <div ref={ref}>Content</div>
       expect(template.toString()).toBe('<div>Content</div>')
     })
@@ -1587,6 +1630,54 @@ d.replaceWith(c.content)
       // cross-request leak, and no degradation to the context default.
       expect(adminHtml).toBe('<div>Welcome Admin admin. Secret Data: 42</div>')
       expect(attackerHtml).toBe('<div>Access Denied for attacker</div>')
+    })
+
+    it('isolates the values of sibling Providers', async () => {
+      let releaseA!: () => void
+      let releaseB!: () => void
+      const gateA = new Promise<void>((resolve) => (releaseA = resolve))
+      const gateB = new Promise<void>((resolve) => (releaseB = resolve))
+      const Child = async ({ gate }: { gate: Promise<void> }) => {
+        await gate
+        return <span>{useContext(ThemeContext)}</span>
+      }
+
+      const result = (
+        <>
+          <ThemeContext.Provider value='A'>
+            <Child gate={gateA} />
+          </ThemeContext.Provider>
+          <ThemeContext.Provider value='B'>
+            <Child gate={gateB} />
+          </ThemeContext.Provider>
+        </>
+      ).toString()
+      releaseA()
+      await Promise.resolve()
+      releaseB()
+
+      expect(String(await result)).toBe('<span>A</span><span>B</span>')
+    })
+
+    it('isolates the value of a nested Provider from its parent', async () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      const Child = async () => {
+        await gate
+        return <span>{useContext(ThemeContext)}</span>
+      }
+
+      const result = (
+        <ThemeContext.Provider value='X'>
+          <ThemeContext.Provider value='Y'>
+            <Child />
+          </ThemeContext.Provider>
+          <Child />
+        </ThemeContext.Provider>
+      ).toString()
+      release()
+
+      expect(String(await result)).toBe('<span>Y</span><span>X</span>')
     })
   })
 
