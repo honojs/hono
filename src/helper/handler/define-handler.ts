@@ -4,6 +4,7 @@ import type {
   Env,
   FormValue,
   Handler,
+  Input,
   IntersectNonAnyTypes,
   TypedResponse,
   ValidationTargets,
@@ -12,7 +13,7 @@ import type { HtmlEscaped } from '../../utils/html'
 import type { ContentfulStatusCode } from '../../utils/http-status'
 import type { JSONParsed } from '../../utils/types'
 import type { InferInput } from '../../validator/utils'
-import { getValidationTarget } from '../../validator/validator'
+import { getValidationTarget, multipartRegex, urlencodedRegex } from '../../validator/validator'
 import { composeHandlers } from './compose-handlers'
 import type { AnyMiddleware, MiddlewareEnvs } from './compose-handlers'
 
@@ -73,19 +74,21 @@ type OutputOf<T> = T extends StandardSchema<any, infer O> ? O : Exclude<T, AnyRe
 
 type RequestTarget = keyof ValidationTargets
 
-type Targets = { [K in RequestTarget]: unknown }
+type Target = RequestTarget | 'body'
+
+type Targets = { [K in Target]: unknown }
 
 type ValidatedTarget<T extends Targets> = {
-  [K in RequestTarget]: [T[K]] extends [never] ? never : K
-}[RequestTarget]
+  [K in Target]: [T[K]] extends [never] ? never : K
+}[Target]
 
 type ValidatedInput<T extends Targets> = {
   in: {
-    [K in ValidatedTarget<T>]: K extends 'json'
+    [K in ValidatedTarget<T> as K extends 'body' ? 'json' : K]: K extends 'json' | 'body'
       ? InputOf<T[K]>
-      : InferInput<InputOf<T[K]>, K, FormValue>
+      : InferInput<InputOf<T[K]>, K & RequestTarget, FormValue>
   }
-  out: { [K in ValidatedTarget<T>]: OutputOf<T[K]> }
+  out: { [K in Exclude<ValidatedTarget<T>, 'body'>]: OutputOf<T[K]> }
 }
 
 /** The validated values, passed to the handler as the second argument */
@@ -111,19 +114,30 @@ type ConvertedResponse<R> = [unknown] extends [R]
 export type ValidationIssue = { message: string; path?: string }
 
 /** The issues of one validation target in the failure response */
-export type ValidationFailure = { slot: RequestTarget | 'response'; issues: ValidationIssue[] }
+export type ValidationFailure = { slot: Target | 'response'; issues: ValidationIssue[] }
 
-type ValidatedHandlerOptions<Param, Query, Header, Cookie, Form, Json, ResponseIn, ResponseOut> = {
+type ValidatedHandlerOptions<
+  Param,
+  Query,
+  Header,
+  Cookie,
+  Form,
+  Json,
+  Body,
+  ResponseIn,
+  ResponseOut,
+> = {
   param?: Validation<ValidationTargets['param'], Param>
   query?: Validation<ValidationTargets['query'], Query>
   header?: Validation<ValidationTargets['header'], Header>
   cookie?: Validation<ValidationTargets['cookie'], Cookie>
   form?: Validation<ValidationTargets['form'], Form>
   json?: Validation<ValidationTargets['json'], Json>
+  body?: Validation<ValidationTargets['json'] | ValidationTargets['form'], Body>
   response?: ResponseValidation<ResponseIn, ResponseOut>
 }
 
-const requestTargets: RequestTarget[] = ['param', 'query', 'header', 'cookie', 'form', 'json']
+const requestTargets: Target[] = ['param', 'query', 'header', 'cookie', 'form', 'json', 'body']
 
 const isStandardSchema = (v: unknown): v is AnyStandardSchema =>
   (typeof v === 'object' || typeof v === 'function') && v !== null && '~standard' in v
@@ -135,14 +149,32 @@ const toValidationIssues = (issues: ReadonlyArray<StandardSchemaIssue>): Validat
       : { message }
   )
 
+const bodyTargetOf = (c: Context): 'form' | 'json' => {
+  const contentType = c.req.header('Content-Type') ?? ''
+  return multipartRegex.test(contentType) || urlencodedRegex.test(contentType) ? 'form' : 'json'
+}
+
 type Validator = {
-  target: RequestTarget
+  target: Target
   schema?: AnyStandardSchema['~standard']['validate']
   fn?: (value: unknown, c: Context) => unknown
 }
 
-const toValidator = (target: RequestTarget, v: Validation<unknown, unknown>): Validator =>
+const toValidator = (target: Target, v: Validation<unknown, unknown>): Validator =>
   isStandardSchema(v) ? { target, schema: v['~standard'].validate } : { target, fn: v }
+
+type RespondWith<E extends Env, P extends string, I extends Input, R, V> = {
+  /**
+   * Returns the same handler, but with `respond` converting what the handler returns to a Response.
+   * A Response from the handler is passed too.
+   */
+  respondWith<Res extends Response>(
+    respond: (
+      c: Context<E, P, I>,
+      value: V | Extract<Awaited<R>, AnyResponse>
+    ) => Res | Promise<Res>
+  ): Handler<E, P, I, Promise<Res>>
+}
 
 type ValidatedHandler<E extends Env, P extends string, T extends Targets, ResponseOut, R> = Handler<
   E,
@@ -153,7 +185,14 @@ type ValidatedHandler<E extends Env, P extends string, T extends Targets, Respon
       ? ConvertedResponse<Awaited<R>>
       : JSONResponseOf<OutputOf<ResponseOut>>
   >
->
+> &
+  RespondWith<
+    E,
+    P,
+    ValidatedInput<T>,
+    R,
+    [ResponseOut] extends [never] ? Exclude<Awaited<R>, AnyResponse> : OutputOf<ResponseOut>
+  >
 
 export interface DefineHandler<E extends Env, P extends string> {
   /**
@@ -164,7 +203,8 @@ export interface DefineHandler<E extends Env, P extends string> {
       ...middleware: M,
       handler: (c: Context<IntersectNonAnyTypes<[E2, ...MiddlewareEnvs<M>]>, P2>) => R,
     ]
-  ): Handler<E2, P2, {}, Promise<ConvertedResponse<Awaited<R>>>>
+  ): Handler<E2, P2, {}, Promise<ConvertedResponse<Awaited<R>>>> &
+    RespondWith<E2, P2, {}, R, Exclude<Awaited<R>, AnyResponse>>
   /**
    * Defines a handler with request and response validation, with middleware before it.
    */
@@ -175,6 +215,7 @@ export interface DefineHandler<E extends Env, P extends string> {
     Cookie = never,
     Form = never,
     Json = never,
+    Body = never,
     // Not inferred without `response`, so the handler can return anything
     ResponseIn = unknown,
     ResponseOut = never,
@@ -185,6 +226,7 @@ export interface DefineHandler<E extends Env, P extends string> {
       cookie: Cookie
       form: Form
       json: Json
+      body: Body
     },
   >(
     options: ValidatedHandlerOptions<
@@ -194,6 +236,7 @@ export interface DefineHandler<E extends Env, P extends string> {
       Cookie,
       Form,
       Json,
+      Body,
       ResponseIn,
       ResponseOut
     >
@@ -235,12 +278,16 @@ const toResponse = (c: Context, result: unknown): Response | Promise<Response> =
  * With options, each request target (`param`, `query`, `json`, `form`, `header`, `cookie`)
  * is validated before the handler runs. The validated values are passed to the handler as
  * the second argument, and are also available through `c.req.valid()`.
+ * `body` is the request body as JSON or as a form, read by `Content-Type`. It accepts a form
+ * from another site, so use the CSRF middleware with it.
  * A value returned from the handler is validated with `response` and returned as JSON.
  *
  * Each validation accepts a Standard Schema or a validation function.
  * When a Standard Schema fails, an `HTTPException` is thrown with status 400 for the request
  * and 500 for the response, so `onError` can handle it. Its `res` is a JSON response of
  * `{ error, issues }`, and its `cause` is `{ issues }` with the raw Standard Schema issues.
+ *
+ * `handler.respondWith(fn)` returns the same handler, but `fn` converts the value to a Response.
  *
  * Middleware passed before the handler runs first, around the validation. Its Env flows into
  * the handler, so `c.get()` is typed. Otherwise, use `createFactory<Env>().defineHandler`, or
@@ -268,6 +315,10 @@ const toResponse = (c: Context, result: unknown): Response | Promise<Response> =
  *     return { id: param.id, ...json }
  *   })
  * )
+ *
+ * const loader = defineHandler(() => ({ at: new Date() }))
+ * app.get('/data', loader)
+ * app.get('/page', loader.respondWith((c, value) => c.html(<Page at={value.at} />)))
  * ```
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -277,8 +328,10 @@ export const defineHandler: DefineHandler<any, any> = ((
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): any => {
   if (typeof args[0] === 'function') {
-    return composeHandlers(...args.slice(0, -1), async (c: Context) =>
-      toResponse(c, await args[args.length - 1](c))
+    return withRespond(
+      args,
+      async (c, respond) => respond(c, await args[args.length - 1](c)),
+      toResponse
     )
   }
   const options = args[0]
@@ -290,13 +343,14 @@ export const defineHandler: DefineHandler<any, any> = ((
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return (...args: any[]) => {
     const handler: (c: Context, input: unknown) => unknown = args[args.length - 1]
-    const run = async (c: Context): Promise<Response> => {
+    const run = async (c: Context, respond: Respond): Promise<Response> => {
       const input: Record<string, unknown> = {}
       const failures: ValidationFailure[] = []
       const issues: { slot: string; issues: ReadonlyArray<StandardSchemaIssue> }[] = []
 
       for (const { target, schema, fn } of validators) {
-        let value = getValidationTarget(c, target)
+        const read = target === 'body' ? bodyTargetOf(c) : target
+        let value = getValidationTarget(c, read)
         if (value instanceof Promise) {
           value = await value
         }
@@ -320,7 +374,7 @@ export const defineHandler: DefineHandler<any, any> = ((
             return value
           }
         }
-        c.req.addValidatedData(target, value as never)
+        c.req.addValidatedData(read, value as never)
         input[target] = value
       }
 
@@ -336,7 +390,7 @@ export const defineHandler: DefineHandler<any, any> = ((
         result = await result
       }
       if (result instanceof Response) {
-        return result
+        return respond(c, result)
       }
 
       if (response) {
@@ -357,23 +411,41 @@ export const defineHandler: DefineHandler<any, any> = ((
           if (result instanceof Promise) {
             result = await result
           }
-          if (result instanceof Response) {
-            return result
-          }
         }
-        return c.json(result as never)
       }
-
-      return toResponse(c, result)
+      return respond(c, result)
     }
 
-    // Readable from `app.routes`, e.g. by an OpenAPI generator.
-    // With middleware, the app registers `run`, so it has them too
-    const validations = { validations: options }
-    return Object.assign(
-      composeHandlers(...args.slice(0, -1), Object.assign(run, validations)),
-      validations
+    return withRespond(
+      args,
+      run,
+      response
+        ? (c, value) => (value instanceof Response ? value : c.json(value as never))
+        : toResponse,
+      { validations: options }
     )
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 }) as DefineHandler<any, any>
+
+type Respond = (c: Context, value: unknown) => Response | Promise<Response>
+
+const withRespond = (
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  args: any[],
+  run: (c: Context, respond: Respond) => Response | Promise<Response>,
+  defaultRespond: Respond,
+  // Readable from `app.routes`, e.g. by an OpenAPI generator.
+  // With middleware, the app registers the last part, so it has them too
+  validations?: { validations: unknown }
+) => {
+  const build = (respond: Respond) =>
+    Object.assign(
+      composeHandlers(
+        ...args.slice(0, -1),
+        Object.assign(async (c: Context) => run(c, respond), validations)
+      ),
+      validations
+    )
+  return Object.assign(build(defaultRespond), { respondWith: build })
+}
