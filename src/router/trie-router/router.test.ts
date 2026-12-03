@@ -17,4 +17,19 @@ describe('TrieRouter', () => {
       expect(res[0][1]).toEqual({ path: 'a/b' })
     })
   })
+
+  describe('Different routes with the same handler after a split', () => {
+    it('Should return every matching route', () => {
+      const router = new TrieRouter<string>()
+      router.add('GET', '/:x{.+}/:unmatched{[0-9]+}', 'unused')
+      router.add('GET', '/:id/:name', 'shared')
+      router.add('GET', '/a/:name', 'shared')
+
+      const [res] = router.match('GET', '/a/b')
+      expect(res.map(([handler, params]) => [handler, { ...params }])).toEqual([
+        ['shared', { id: 'a', name: 'b' }],
+        ['shared', { name: 'b' }],
+      ])
+    })
+  })
 })

@@ -8,6 +8,8 @@ type HandlerSet<T> = {
   handler: T
   possibleKeys: string[]
   score: number
+  // same object for all paths added by one `router.add()` call (`/:a?` adds two)
+  route: object
 }
 
 type HandlerParamsSet<T> = HandlerSet<T> & {
@@ -27,7 +29,7 @@ export class Node<T> {
   #params: Record<string, string> = emptyParams
   #hasSplitMatch = false
 
-  insert(method: string, path: string, handler: T): void {
+  insert(method: string, path: string, handler: T, route: object = {}): void {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     let curNode: Node<T> = this
     const parts = splitRoutingPath(path)
@@ -61,6 +63,7 @@ export class Node<T> {
         handler,
         possibleKeys: [...possibleKeys],
         score: ++order,
+        route,
       },
     })
   }
@@ -76,8 +79,8 @@ export class Node<T> {
       const m = node.#methods[i]
       const handlerSet = (m[method] || m[METHOD_NAME_ALL]) as HandlerParamsSet<T>
       if (handlerSet) {
-        // the same handler can be found more than once after splitting, keep the first one
-        if (this.#hasSplitMatch && handlerSets.some((h) => h.handler === handlerSet.handler)) {
+        // after splitting, the same route can be found more than once, keep the first one
+        if (this.#hasSplitMatch && handlerSets.some((h) => h.route === handlerSet.route)) {
           continue
         }
         handlerSet.params = createNullObject()
