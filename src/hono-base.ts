@@ -7,6 +7,7 @@
 import { compose } from './compose'
 import { Context } from './context'
 import type { ExecutionContext } from './context'
+import { routePath } from './helper/route'
 import type { Router } from './router'
 import { METHODS, METHOD_NAME_ALL, METHOD_NAME_ALL_LOWERCASE } from './router'
 import type {
@@ -26,6 +27,7 @@ import type {
   Schema,
 } from './types'
 import { COMPOSED_HANDLER } from './utils/constants'
+import { createMountedRequest } from './utils/mount'
 import { getPath, getPathNoStrict, mergePath } from './utils/url'
 
 const notFoundHandler: NotFoundHandler = (c) => {
@@ -45,14 +47,6 @@ type GetPath<E extends Env> = (request: Request, options?: { env?: E['Bindings']
 
 export type HonoOptions<E extends Env> = {
   /**
-   * `strict` option specifies whether to distinguish whether the last path is a directory or not.
-   *
-   * @see {@link https://hono.dev/docs/api/hono#strict-mode}
-   *
-   * @default true
-   */
-  strict?: boolean
-  /**
    * `router` option specifies which router to use.
    *
    * @see {@link https://hono.dev/docs/api/hono#router-option}
@@ -63,28 +57,51 @@ export type HonoOptions<E extends Env> = {
    * ```
    */
   router?: Router<[H, RouterRoute]>
-  /**
-   * `getPath` can handle the host header value.
-   *
-   * @see {@link https://hono.dev/docs/api/routing#routing-with-host-header-value}
-   *
-   * @example
-   * ```ts
-   * const app = new Hono({
-   *  getPath: (req) =>
-   *   '/' + req.headers.get('host') + req.url.replace(/^https?:\/\/[^/]+(\/[^?]*)/, '$1'),
-   * })
-   *
-   * app.get('/www1.example.com/hello', () => c.text('hello www1'))
-   *
-   * // A following request will match the route:
-   * // new Request('http://www1.example.com/hello', {
-   * //  headers: { host: 'www1.example.com' },
-   * // })
-   * ```
-   */
-  getPath?: GetPath<E>
-}
+} & (
+  | {
+      /**
+       * `strict` option specifies whether to distinguish whether the last path is a directory or not.
+       *
+       * @see {@link https://hono.dev/docs/api/hono#strict-mode}
+       *
+       * @default true
+       */
+      strict?: true
+      /**
+       * `getPath` can handle the host header value.
+       *
+       * @see {@link https://hono.dev/docs/api/routing#routing-with-host-header-value}
+       *
+       * @example
+       * ```ts
+       * const app = new Hono({
+       *  getPath: (req) =>
+       *   '/' + req.headers.get('host') + req.url.replace(/^https?:\/\/[^/]+(\/[^?]*)/, '$1'),
+       * })
+       *
+       * app.get('/www1.example.com/hello', () => c.text('hello www1'))
+       *
+       * // A following request will match the route:
+       * // new Request('http://www1.example.com/hello', {
+       * //  headers: { host: 'www1.example.com' },
+       * // })
+       * ```
+       */
+      getPath?: GetPath<E>
+    }
+  | {
+      /**
+       * `strict` option specifies whether to distinguish whether the last path is a directory or not.
+       * When `strict` is `false`, `getPath` is not used.
+       *
+       * @see {@link https://hono.dev/docs/api/hono#strict-mode}
+       *
+       * @default true
+       */
+      strict: false
+      getPath?: never
+    }
+)
 
 type MountOptionHandler = (c: Context) => unknown
 type MountReplaceRequest = (originalRequest: Request) => Request
@@ -307,6 +324,8 @@ class Hono<
    * @param {Function} applicationHandler - other Request Handler
    * @param {MountOptions} [options] - options of `.mount()`
    * @returns {Hono} mounted Hono instance
+   * @throws {Error} If automatic request rewriting encounters duplicate path parameter names or an optional regular expression parameter.
+   * @throws {HTTPException} With status 400 if automatic request rewriting cannot safely preserve the routed path.
    *
    * @example
    * ```ts
@@ -364,18 +383,14 @@ class Hono<
           } catch {} // Do nothing
           return [c.env, executionContext]
         }
-    replaceRequest ||= (() => {
-      const mergedPath = mergePath(this._basePath, path)
-      const pathPrefixLength = mergedPath === '/' ? 0 : mergedPath.length
-      return (request) => {
-        const url = new URL(request.url)
-        url.pathname = this.getPath(request).slice(pathPrefixLength) || '/'
-        return new Request(url, request)
-      }
-    })()
+    const defaultReplaceRequest = (c: Context): Request => {
+      const mountedRoutePath = routePath(c)
+      return createMountedRequest(c, mountedRoutePath.replace(/\/?\*$/, ''), mountedRoutePath)
+    }
 
     const handler: MiddlewareHandler = async (c, next) => {
-      const res = await applicationHandler(replaceRequest(c.req.raw), ...getOptions(c))
+      const request = replaceRequest ? replaceRequest(c.req.raw) : defaultReplaceRequest(c)
+      const res = await applicationHandler(request, ...getOptions(c))
 
       if (res) {
         return res

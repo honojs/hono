@@ -25,6 +25,15 @@ describe('Parse cookie', () => {
     expect(cookie['best_cookie']).toBe(' sugar ')
   })
 
+  it('Should parse an empty quoted cookie value', () => {
+    expect(parse('foo=""')).toEqual({ foo: '' })
+  })
+
+  it('Should not accept a lone double quote as a cookie value', () => {
+    expect(parse('foo="')).toEqual({})
+    expect(parse('foo="; bar=baz')).toEqual({ bar: 'baz' })
+  })
+
   it('Should not throw a URIError when parsing an invalid string', () => {
     const cookieString = 'yummy_cookie="choco%2";'
     const cookie: Cookie = parse(cookieString)
@@ -351,6 +360,33 @@ describe('Set cookie', () => {
       maxAge: -1,
     })
     expect(serialized).toBe('great_cookie=banana')
+  })
+
+  it('Should check the __Secure- and __Host- prefixes case-insensitively', () => {
+    expect(() => serialize('__secure-sid', 'v')).toThrowError(
+      '__Secure- Cookie must have Secure attributes'
+    )
+    expect(() => serialize('__host-sid', 'v')).toThrowError(
+      '__Host- Cookie must have Secure attributes'
+    )
+    expect(() =>
+      // @ts-expect-error __Host- cookies must not have domain
+      serialize('__HOST-sid', 'v', { secure: true, path: '/', domain: 'a.b' })
+    ).toThrowError('__Host- Cookie must not have Domain attributes')
+    expect(serialize('__host-sid', 'v', { secure: true, path: '/' })).toBe(
+      '__host-sid=v; Path=/; Secure'
+    )
+  })
+
+  it('Should type the __Secure- and __Host- prefixes case-insensitively', () => {
+    // @ts-expect-error __Secure- cookies require secure
+    expect(() => serialize('__secure-sid', 'v', { path: '/' })).toThrowError()
+    // @ts-expect-error __Secure- cookies require secure
+    expect(() => serialize('__SECURE-sid', 'v', { path: '/' })).toThrowError()
+    // @ts-expect-error __Host- cookies require path /
+    expect(() => serialize('__host-sid', 'v', { secure: true, path: '/a' })).toThrowError()
+    expect(serialize('__Secure-sid', 'v', { secure: true })).toBe('__Secure-sid=v; Secure')
+    expect(serialize('sid' as string, 'v', { domain: 'a.b' })).toBe('sid=v; Domain=a.b')
   })
 
   it('Should throw Error cookie with maxAge grater than 400days', () => {

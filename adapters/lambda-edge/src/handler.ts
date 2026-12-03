@@ -147,11 +147,18 @@ export const handle = (
 }
 
 const createResult = async (res: Response): Promise<CloudFrontResult> => {
+  // CloudFront answers 502 when a 204 result has a `body` field
+  if (res.status === 204) {
+    return { status: '204', headers: convertHeaders(res.headers) }
+  }
+
   const contentEncoding = res.headers.get('content-encoding')
   const isBase64Encoded =
     isContentTypeBinary(res.headers.get('content-type') || '') ||
     (!!contentEncoding && !/^identity$/i.test(contentEncoding))
-  const body = isBase64Encoded ? encodeBase64(await res.arrayBuffer()) : await res.text()
+  const body = isBase64Encoded
+    ? encodeBase64(await res.arrayBuffer())
+    : new TextDecoder('utf-8', { ignoreBOM: true }).decode(await res.arrayBuffer())
 
   return {
     status: res.status.toString(),

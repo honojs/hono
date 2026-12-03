@@ -28,11 +28,12 @@ export type CookieOptions = {
 } & PartitionedCookieConstraint
 export type CookiePrefixOptions = 'host' | 'secure'
 
-export type CookieConstraint<Name> = Name extends `__Secure-${string}`
-  ? CookieOptions & SecureCookieConstraint
-  : Name extends `__Host-${string}`
-    ? CookieOptions & HostCookieConstraint
-    : CookieOptions
+export type CookieConstraint<Name> =
+  Lowercase<Name & string> extends `__secure-${string}`
+    ? CookieOptions & SecureCookieConstraint
+    : Lowercase<Name & string> extends `__host-${string}`
+      ? CookieOptions & HostCookieConstraint
+      : CookieOptions
 
 const algorithm = { name: 'HMAC', hash: 'SHA-256' }
 
@@ -129,7 +130,7 @@ export const parse = (cookie: string, name?: string): Cookie => {
     }
 
     let cookieValue = trimCookieWhitespace(pairStr.substring(valueStartPos + 1))
-    if (cookieValue.startsWith('"') && cookieValue.endsWith('"')) {
+    if (cookieValue.length >= 2 && cookieValue.startsWith('"') && cookieValue.endsWith('"')) {
       cookieValue = cookieValue.slice(1, -1)
     }
     if (validCookieValueRegEx.test(cookieValue)) {
@@ -177,12 +178,12 @@ const _serialize = (name: string, value: string, opt: CookieOptions = {}): strin
 
   let cookie = `${name}=${value}`
 
-  if (name.startsWith('__Secure-') && !opt.secure) {
+  if (/^__secure-/i.test(name) && !opt.secure) {
     // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-4.1.3.1
     throw new Error('__Secure- Cookie must have Secure attributes')
   }
 
-  if (name.startsWith('__Host-')) {
+  if (/^__host-/i.test(name)) {
     // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-4.1.3.2
     if (!opt.secure) {
       throw new Error('__Host- Cookie must have Secure attributes')

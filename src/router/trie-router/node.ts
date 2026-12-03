@@ -58,14 +58,14 @@ export class Node<T> {
       }
     }
 
-    curNode.#methods.push({
-      [method]: {
-        handler,
-        possibleKeys: [...possibleKeys],
-        score: ++order,
-        route,
-      },
-    })
+    const methodMap: Record<string, HandlerSet<T>> = createNullObject()
+    methodMap[method] = {
+      handler,
+      possibleKeys: [...possibleKeys],
+      score: ++order,
+      route,
+    }
+    curNode.#methods.push(methodMap)
   }
 
   #pushHandlerSets(
@@ -179,7 +179,9 @@ export class Node<T> {
 
             const m = matcher.exec(restPathString)
             if (m) {
-              params[name] = m[0]
+              if (!Object.hasOwn(params, name)) {
+                params[name] = m[0]
+              }
               this.#pushHandlerSets(handlerSets, child, method, node.#params, params)
 
               // '/:id{[0-9]+}/*' => match '/123'
@@ -225,7 +227,9 @@ export class Node<T> {
           }
 
           if (matcher === true || matcher.test(part)) {
-            params[name] = part
+            if (!Object.hasOwn(params, name)) {
+              params[name] = part
+            }
             if (isLast) {
               this.#pushHandlerSets(handlerSets, child, method, params, node.#params)
               if (child.#children['*']) {

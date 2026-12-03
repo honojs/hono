@@ -385,7 +385,9 @@ export abstract class EventProcessor<E extends LambdaEvent> {
       isBase64Encoded = isContentEncodingBinary(contentEncoding)
     }
 
-    const body = isBase64Encoded ? encodeBase64(await res.arrayBuffer()) : await res.text()
+    const body = isBase64Encoded
+      ? encodeBase64(await res.arrayBuffer())
+      : new TextDecoder('utf-8', { ignoreBOM: true }).decode(await res.arrayBuffer())
 
     const result: APIGatewayProxyResult = {
       body: body,
@@ -462,7 +464,7 @@ export class EventV2Processor extends EventProcessor<APIGatewayProxyEventV2> {
     if (event.headers) {
       for (const [k, v] of Object.entries(event.headers)) {
         if (v) {
-          headers.set(k, v)
+          headers.set(k, sanitizeHeaderValue(v))
         }
       }
     }

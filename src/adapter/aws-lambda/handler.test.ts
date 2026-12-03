@@ -192,6 +192,18 @@ describe('EventProcessor.createResult with contentTypesAsBinary', () => {
     expect(result.isBase64Encoded).toBe(false)
     expect(result.body).toBe('test text content')
   })
+
+  it('Should keep a leading UTF-8 BOM in a text body', async () => {
+    const processor = getProcessor(event)
+    const response = new Response('\uFEFFname\r\nexample\r\n', {
+      headers: { 'content-type': 'text/csv; charset=utf-8' },
+    })
+
+    const result = await processor.createResult(event, response, { isContentTypeBinary: undefined })
+
+    expect(result.isBase64Encoded).toBe(false)
+    expect(result.body).toBe('\uFEFFname\r\nexample\r\n')
+  })
 })
 
 describe('EventProcessor.createRequest', () => {
@@ -450,6 +462,21 @@ describe('EventProcessor.createRequest', () => {
     it('Should encode non-ASCII header values with encodeURIComponent', async () => {
       const event: LambdaEvent = {
         ...baseV1Event,
+        headers: {
+          'x-city': '炎', // Non-ASCII character
+        },
+      }
+
+      const processor = getProcessor(event)
+      const request = processor.createRequest(event)
+
+      const xCity = request.headers.get('x-city') ?? ''
+      expect(decodeURIComponent(xCity)).toBe('炎')
+    })
+
+    it('Should encode non-ASCII header values with encodeURIComponent (v2)', async () => {
+      const event: LambdaEvent = {
+        ...baseV2Event,
         headers: {
           'x-city': '炎', // Non-ASCII character
         },

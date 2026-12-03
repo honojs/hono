@@ -45,6 +45,58 @@ describe('Serve Static Middleware', () => {
     getContent.mockClear()
   })
 
+  it.each(['GET', 'HEAD'])(
+    'Should serve files for %s requests registered with use()',
+    async (method) => {
+      const app = new Hono().use('/static/*', serveStatic)
+
+      const res = await app.request('/static/hello.html', { method })
+
+      expect(res.status).toBe(200)
+      expect(res.headers.get('Content-Type')).toMatch(/^text\/html/)
+      expect(await res.text()).toBe(method === 'HEAD' ? '' : 'Hello in static/hello.html')
+      expect(getContent).toBeCalledTimes(1)
+    }
+  )
+
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'PROPFIND'])(
+    'Should pass %s requests to the next handler without accessing files',
+    async (method) => {
+      const isDir = vi.fn(() => false)
+      const rewriteRequestPath = vi.fn((path: string) => path)
+      const onFound = vi.fn()
+      const onNotFound = vi.fn()
+      const app = new Hono().use(
+        '/static/*',
+        baseServeStatic({ getContent, isDir, rewriteRequestPath, onFound, onNotFound })
+      )
+      app.on(method, '/static/hello.html', (c) => c.text('Handled downstream', 202))
+
+      const res = await app.request('/static/hello.html', { method })
+
+      expect(res.status).toBe(202)
+      expect(await res.text()).toBe('Handled downstream')
+      expect(rewriteRequestPath).not.toBeCalled()
+      expect(isDir).not.toBeCalled()
+      expect(getContent).not.toBeCalled()
+      expect(onFound).not.toBeCalled()
+      expect(onNotFound).not.toBeCalled()
+    }
+  )
+
+  it.each(['/static/hello.html', '/static/not-found.txt'])(
+    'Should return 404 for an unhandled POST request regardless of file existence - %s',
+    async (path) => {
+      const app = new Hono().use('/static/*', serveStatic)
+
+      const res = await app.request(path, { method: 'POST' })
+
+      expect(res.status).toBe(404)
+      expect(await res.text()).toBe('404 Not Found')
+      expect(getContent).not.toBeCalled()
+    }
+  )
+
   it('Should return 200 response - /static/hello.html', async () => {
     const res = await app.request('/static/hello.html')
     expect(res.status).toBe(200)
@@ -116,6 +168,24 @@ describe('Serve Static Middleware', () => {
     const res = await app.request('/static/%%36%31dmin/secret.txt')
     expect(res.status).toBe(404)
     expect(getContent).not.toBeCalled()
+  })
+
+  it.each([
+    '/static/%%36%31dmin/secret.txt',
+    '/static/%6%31dmin/secret.txt',
+    '/static/%%361dmin/secret.txt',
+  ])('Should not bypass authentication through a second decode when opted in - %s', async (url) => {
+    const app = new Hono()
+    app.get('/static/admin/*', (c) => c.text('Unauthorized', 401))
+    app.use('/static/*', baseServeStatic({ getContent, allowPercentInPath: true }))
+
+    const protectedRes = await app.request('/static/admin/secret.txt')
+    expect(protectedRes.status).toBe(401)
+
+    const res = await app.request(url)
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('Hello in static/%61dmin/secret.txt')
+    expect(getContent).not.toBeCalledWith('static/admin/secret.txt', expect.anything())
   })
 
   it('Should return 404 response - /static/not-found.txt', async () => {
@@ -219,6 +289,25 @@ describe('Serve Static Middleware', () => {
     expect(res.headers.get('Vary')).toBe('Accept-Encoding')
     expect(res.headers.get('Content-Type')).toBe('application/octet-stream')
     expect(await res.text()).toBe('Hello in static/hello.unknown.br')
+  })
+
+  it('Should return a pre-compressed response when Accept-Encoding has q-values', async () => {
+    const app = new Hono().use(
+      '*',
+      baseServeStatic({
+        getContent,
+        precompressed: true,
+      })
+    )
+
+    const res = await app.request('/static/hello.html', {
+      headers: { 'Accept-Encoding': 'br;q=0, zstd;q=1.0, gzip;q=0.5' },
+    })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Content-Encoding')).toBe('zstd')
+    expect(res.headers.get('Vary')).toBe('Accept-Encoding')
+    expect(await res.text()).toBe('Hello in static/hello.html.zst')
   })
 
   it('Should not return a pre-compressed response - /static/not-found.txt', async () => {

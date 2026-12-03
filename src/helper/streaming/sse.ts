@@ -24,9 +24,9 @@ export class SSEStreamingApi extends StreamingApi {
       })
       .join('\n')
 
-    for (const key of ['event', 'id'] as const) {
+    for (const key of ['event', 'id', 'retry'] as const) {
       const value = message[key]
-      if (value && /[\r\n]/.test(value)) {
+      if (value && /[\r\n]/.test(String(value))) {
         throw new Error(`${key} must not contain "\\r" or "\\n"`)
       }
     }
@@ -48,7 +48,7 @@ export class SSEStreamingApi extends StreamingApi {
 const run = async (
   stream: SSEStreamingApi,
   cb: (stream: SSEStreamingApi) => Promise<void>,
-  onError?: (e: Error, stream: SSEStreamingApi) => Promise<void>
+  onError?: (e: Error, stream: SSEStreamingApi) => void | Promise<void>
 ): Promise<void> => {
   try {
     await cb(stream)
@@ -73,7 +73,7 @@ const contextStash: WeakMap<ReadableStream, Context> = new WeakMap<ReadableStrea
 export const streamSSE = (
   c: Context,
   cb: (stream: SSEStreamingApi) => Promise<void>,
-  onError?: (e: Error, stream: SSEStreamingApi) => Promise<void>
+  onError?: (e: Error, stream: SSEStreamingApi) => void | Promise<void>
 ): Response => {
   const { readable, writable } = new TransformStream()
   const stream = new SSEStreamingApi(writable, readable)
