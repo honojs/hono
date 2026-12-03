@@ -608,6 +608,115 @@ describe('defineHandler', () => {
     })
   })
 
+  describe('respondWith', () => {
+    const at = new Date('2026-01-01T00:00:00Z')
+    const after = defineMiddleware(async (c, next) => {
+      await next()
+      c.res.headers.set('X-After', c.res.headers.get('Content-Type') ?? '')
+    })
+    const loader = defineHandler({ query: z.object({ n: z.coerce.number() }) })(
+      after,
+      (c, { query }) => {
+        if (query.n === 0) {
+          return c.redirect('/zero')
+        }
+        return { at, n: query.n }
+      }
+    )
+
+    const app = new Hono().get('/json', loader).get(
+      '/page',
+      loader.respondWith((c, value) => {
+        if (value instanceof Response) {
+          value.headers.set('X-Passed', 'yes')
+          return value
+        }
+        expectTypeOf(value).toEqualTypeOf<{ at: Date; n: number }>()
+        return c.html(`<p>${value.n} ${value.at instanceof Date}</p>`)
+      })
+    )
+
+    it('Should convert the value to a Response as usual without respondWith', async () => {
+      const res = await app.request('/json?n=1')
+      expect(await res.json()).toEqual({ at: at.toISOString(), n: 1 })
+    })
+
+    it('Should pass the value before it becomes a Response', async () => {
+      const res = await app.request('/page?n=1')
+      expect(await res.text()).toBe('<p>1 true</p>')
+    })
+
+    it('Should run the middleware around the given function', async () => {
+      const res = await app.request('/page?n=1')
+      expect(res.headers.get('X-After')).toMatch(/^text\/html/)
+    })
+
+    it('Should validate the request', async () => {
+      const res = await app.request('/page?n=x')
+      expect(res.status).toBe(400)
+    })
+
+    it('Should pass a Response from the handler', async () => {
+      const res = await app.request('/page?n=0')
+      expect(res.status).toBe(302)
+      expect(res.headers.get('Location')).toBe('/zero')
+      expect(res.headers.get('X-Passed')).toBe('yes')
+    })
+
+    it('Should not pass a Response from a validator', async () => {
+      const handler = defineHandler({ query: (_, c) => c.text('no', 400) })(() => ({ ok: true }))
+      const app = new Hono().get(
+        '/',
+        handler.respondWith((c, value) => {
+          expectTypeOf(value).toEqualTypeOf<{ ok: boolean }>()
+          return c.text('passed')
+        })
+      )
+      const res = await app.request('/')
+      expect(res.status).toBe(400)
+      expect(await res.text()).toBe('no')
+    })
+
+    it('Should pass the validated response', async () => {
+      const handler = defineHandler({ response: z.object({ at: z.date() }) })(() => ({
+        at,
+        extra: true,
+      }))
+      const app = new Hono().get(
+        '/',
+        handler.respondWith((c, value) => {
+          expectTypeOf(value).toEqualTypeOf<{ at: Date }>()
+          return c.text(JSON.stringify(value))
+        })
+      )
+      expect(await (await app.request('/')).text()).toBe(JSON.stringify({ at }))
+    })
+
+    it('Should work for a handler without options', async () => {
+      const handler = defineHandler(after, () => ({ at }))
+      const app = new Hono().get(
+        '/',
+        handler.respondWith((c, value) => {
+          expectTypeOf(value).toEqualTypeOf<{ at: Date }>()
+          return c.html(String(value.at instanceof Date))
+        })
+      )
+      const res = await app.request('/')
+      expect(await res.text()).toBe('true')
+      expect(res.headers.get('X-After')).toMatch(/^text\/html/)
+    })
+
+    it('Should keep the client input and type the output as the given Response', () => {
+      const client = hc<typeof app>('http://localhost')
+      expectTypeOf<Parameters<typeof client.page.$get>[0]>().toEqualTypeOf<{
+        query: { n: string | string[] }
+      }>()
+      expectTypeOf<Parameters<typeof client.json.$get>[0]>().toEqualTypeOf<
+        Parameters<typeof client.page.$get>[0]
+      >()
+    })
+  })
+
   describe('RPC types', () => {
     const app = new Hono().post(
       '/users/:id',
