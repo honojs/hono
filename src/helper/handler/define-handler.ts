@@ -6,7 +6,6 @@ import type {
   Handler,
   Input,
   IntersectNonAnyTypes,
-  MiddlewareHandler,
   TypedResponse,
   ValidationTargets,
 } from '../../types'
@@ -15,6 +14,8 @@ import type { ContentfulStatusCode } from '../../utils/http-status'
 import type { JSONParsed } from '../../utils/types'
 import type { InferInput } from '../../validator/utils'
 import { getValidationTarget, multipartRegex, urlencodedRegex } from '../../validator/validator'
+import { composeHandlers } from './compose-handlers'
+import type { AnyMiddleware, MiddlewareEnvs } from './compose-handlers'
 
 type StandardSchemaIssue = {
   readonly message: string
@@ -105,15 +106,6 @@ type ConvertedResponse<R> = [unknown] extends [R]
       : R extends string | HtmlEscaped
         ? Response
         : JSONResponseOf<R>
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyMiddleware = MiddlewareHandler<any, any, any>
-
-// The Env of each middleware, e.g. `Variables` set by `c.set()`
-type MiddlewareEnvs<M extends AnyMiddleware[]> = {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  [K in keyof M]: M[K] extends MiddlewareHandler<infer ME, any, any> ? ME : never
-}
 
 /**
  * An issue in the failure response. `path` is dot-joined, e.g. `user.email`.
@@ -424,15 +416,12 @@ export const defineHandler: DefineHandler<any, any> = ((
       return respond(c, result)
     }
 
-    // Readable from `app.routes`, e.g. by an OpenAPI generator
-    return Object.assign(
-      withRespond(
-        args,
-        run,
-        response
-          ? (c, value) => (value instanceof Response ? value : c.json(value as never))
-          : toResponse
-      ),
+    return withRespond(
+      args,
+      run,
+      response
+        ? (c, value) => (value instanceof Response ? value : c.json(value as never))
+        : toResponse,
       { validations: options }
     )
   }
@@ -445,37 +434,18 @@ const withRespond = (
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   args: any[],
   run: (c: Context, respond: Respond) => Response | Promise<Response>,
-  defaultRespond: Respond
+  defaultRespond: Respond,
+  // Readable from `app.routes`, e.g. by an OpenAPI generator.
+  // With middleware, the app registers the last part, so it has them too
+  validations?: { validations: unknown }
 ) => {
-  const build = (respond: Respond) => compose(args, async (c) => run(c, respond))
+  const build = (respond: Respond) =>
+    Object.assign(
+      composeHandlers(
+        ...args.slice(0, -1),
+        Object.assign(async (c: Context) => run(c, respond), validations)
+      ),
+      validations
+    )
   return Object.assign(build(defaultRespond), { respondWith: build })
-}
-
-/**
- * Runs the middleware (all but the last argument) around `run`,
- * so code after `await next()` runs after the handler.
- */
-const compose = (
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  args: any[],
-  run: (c: Context) => Promise<Response>
-): ((c: Context) => Promise<Response>) => {
-  const middleware: MiddlewareHandler[] = args.slice(0, -1)
-  if (!middleware.length) {
-    return run
-  }
-  return async (c) => {
-    const dispatch = async (i: number): Promise<void> => {
-      if (i === middleware.length) {
-        c.res = await run(c)
-        return
-      }
-      const res = await middleware[i](c, () => dispatch(i + 1))
-      if (res) {
-        c.res = res
-      }
-    }
-    await dispatch(0)
-    return c.res
-  }
 }

@@ -25,7 +25,7 @@ import type {
   RouterRoute,
   Schema,
 } from './types'
-import { COMPOSED_HANDLER } from './utils/constants'
+import { COMPOSED_HANDLER, HANDLER_PARTS } from './utils/constants'
 import { getPath, getPathNoStrict, mergePath } from './utils/url'
 
 const notFoundHandler: NotFoundHandler = (c) => {
@@ -215,8 +215,17 @@ class Hono<
       if (app.errorHandler === errorHandler) {
         handler = r.handler
       } else {
-        handler = async (c: Context, next: Next) =>
-          (await compose([], app.errorHandler)(c, () => r.handler(c, next))).res
+        handler = async (c: Context, next: Next) => {
+          // `c.errorHandler` is read-only for users
+          const writable = c as { errorHandler: ErrorHandler | undefined }
+          const outer = c.errorHandler
+          writable.errorHandler = app.errorHandler as ErrorHandler
+          try {
+            return (await compose([], app.errorHandler)(c, () => r.handler(c, next))).res
+          } finally {
+            writable.errorHandler = outer
+          }
+        }
         ;(handler as any)[COMPOSED_HANDLER] = r.handler
       }
 
@@ -290,6 +299,12 @@ class Hono<
   }
 
   #addRoute(method: string, path: string, handler: H, baseRoutePath?: string): void {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const parts: H[] | undefined = (handler as any)[HANDLER_PARTS]
+    if (parts) {
+      parts.forEach((part) => this.#addRoute(method, path, part, baseRoutePath))
+      return
+    }
     path = mergePath(this._basePath, path)
     const r: RouterRoute = {
       basePath:
@@ -329,6 +344,7 @@ class Hono<
       env,
       executionCtx,
       notFoundHandler: this.#notFoundHandler,
+      errorHandler: this.errorHandler,
     })
 
     // Do not `compose` if it has only one handler
