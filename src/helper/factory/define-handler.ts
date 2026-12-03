@@ -14,7 +14,7 @@ import type { HtmlEscaped } from '../../utils/html'
 import type { ContentfulStatusCode } from '../../utils/http-status'
 import type { JSONParsed } from '../../utils/types'
 import type { InferInput } from '../../validator/utils'
-import { getValidationTarget } from '../../validator/validator'
+import { getValidationTarget, multipartRegex, urlencodedRegex } from '../../validator/validator'
 
 type StandardSchemaIssue = {
   readonly message: string
@@ -73,19 +73,21 @@ type OutputOf<T> = T extends StandardSchema<any, infer O> ? O : Exclude<T, AnyRe
 
 type RequestTarget = keyof ValidationTargets
 
-type Targets = { [K in RequestTarget]: unknown }
+type Target = RequestTarget | 'body'
+
+type Targets = { [K in Target]: unknown }
 
 type ValidatedTarget<T extends Targets> = {
-  [K in RequestTarget]: [T[K]] extends [never] ? never : K
-}[RequestTarget]
+  [K in Target]: [T[K]] extends [never] ? never : K
+}[Target]
 
 type ValidatedInput<T extends Targets> = {
   in: {
-    [K in ValidatedTarget<T>]: K extends 'json'
+    [K in ValidatedTarget<T> as K extends 'body' ? 'json' : K]: K extends 'json' | 'body'
       ? InputOf<T[K]>
-      : InferInput<InputOf<T[K]>, K, FormValue>
+      : InferInput<InputOf<T[K]>, K & RequestTarget, FormValue>
   }
-  out: { [K in ValidatedTarget<T>]: OutputOf<T[K]> }
+  out: { [K in Exclude<ValidatedTarget<T>, 'body'>]: OutputOf<T[K]> }
 }
 
 /** The validated values, passed to the handler as the second argument */
@@ -120,19 +122,30 @@ type MiddlewareEnvs<M extends AnyMiddleware[]> = {
 export type ValidationIssue = { message: string; path?: string }
 
 /** The issues of one validation target in the failure response */
-export type ValidationFailure = { slot: RequestTarget | 'response'; issues: ValidationIssue[] }
+export type ValidationFailure = { slot: Target | 'response'; issues: ValidationIssue[] }
 
-type ValidatedHandlerOptions<Param, Query, Header, Cookie, Form, Json, ResponseIn, ResponseOut> = {
+type ValidatedHandlerOptions<
+  Param,
+  Query,
+  Header,
+  Cookie,
+  Form,
+  Json,
+  Body,
+  ResponseIn,
+  ResponseOut,
+> = {
   param?: Validation<ValidationTargets['param'], Param>
   query?: Validation<ValidationTargets['query'], Query>
   header?: Validation<ValidationTargets['header'], Header>
   cookie?: Validation<ValidationTargets['cookie'], Cookie>
   form?: Validation<ValidationTargets['form'], Form>
   json?: Validation<ValidationTargets['json'], Json>
+  body?: Validation<ValidationTargets['json'] | ValidationTargets['form'], Body>
   response?: ResponseValidation<ResponseIn, ResponseOut>
 }
 
-const requestTargets: RequestTarget[] = ['param', 'query', 'header', 'cookie', 'form', 'json']
+const requestTargets: Target[] = ['param', 'query', 'header', 'cookie', 'form', 'json', 'body']
 
 const isStandardSchema = (v: unknown): v is AnyStandardSchema =>
   (typeof v === 'object' || typeof v === 'function') && v !== null && '~standard' in v
@@ -144,13 +157,18 @@ const toValidationIssues = (issues: ReadonlyArray<StandardSchemaIssue>): Validat
       : { message }
   )
 
+const bodyTargetOf = (c: Context): 'form' | 'json' => {
+  const contentType = c.req.header('Content-Type') ?? ''
+  return multipartRegex.test(contentType) || urlencodedRegex.test(contentType) ? 'form' : 'json'
+}
+
 type Validator = {
-  target: RequestTarget
+  target: Target
   schema?: AnyStandardSchema['~standard']['validate']
   fn?: (value: unknown, c: Context) => unknown
 }
 
-const toValidator = (target: RequestTarget, v: Validation<unknown, unknown>): Validator =>
+const toValidator = (target: Target, v: Validation<unknown, unknown>): Validator =>
   isStandardSchema(v) ? { target, schema: v['~standard'].validate } : { target, fn: v }
 
 type RespondWith<E extends Env, P extends string, I extends Input, R, V> = {
@@ -205,6 +223,7 @@ export interface DefineHandler<E extends Env, P extends string> {
     Cookie = never,
     Form = never,
     Json = never,
+    Body = never,
     // Not inferred without `response`, so the handler can return anything
     ResponseIn = unknown,
     ResponseOut = never,
@@ -215,6 +234,7 @@ export interface DefineHandler<E extends Env, P extends string> {
       cookie: Cookie
       form: Form
       json: Json
+      body: Body
     },
   >(
     options: ValidatedHandlerOptions<
@@ -224,6 +244,7 @@ export interface DefineHandler<E extends Env, P extends string> {
       Cookie,
       Form,
       Json,
+      Body,
       ResponseIn,
       ResponseOut
     >
@@ -265,6 +286,8 @@ const toResponse = (c: Context, result: unknown): Response | Promise<Response> =
  * With options, each request target (`param`, `query`, `json`, `form`, `header`, `cookie`)
  * is validated before the handler runs. The validated values are passed to the handler as
  * the second argument, and are also available through `c.req.valid()`.
+ * `body` is the request body as JSON or as a form, read by `Content-Type`. It accepts a form
+ * from another site, so use the CSRF middleware with it.
  * A value returned from the handler is validated with `response` and returned as JSON.
  *
  * Each validation accepts a Standard Schema or a validation function.
@@ -334,7 +357,8 @@ export const defineHandler: DefineHandler<any, any> = ((
       const issues: { slot: string; issues: ReadonlyArray<StandardSchemaIssue> }[] = []
 
       for (const { target, schema, fn } of validators) {
-        let value = getValidationTarget(c, target)
+        const read = target === 'body' ? bodyTargetOf(c) : target
+        let value = getValidationTarget(c, read)
         if (value instanceof Promise) {
           value = await value
         }
@@ -358,7 +382,7 @@ export const defineHandler: DefineHandler<any, any> = ((
             return value
           }
         }
-        c.req.addValidatedData(target, value as never)
+        c.req.addValidatedData(read, value as never)
         input[target] = value
       }
 
