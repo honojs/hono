@@ -170,6 +170,24 @@ describe('Serve Static Middleware', () => {
     expect(getContent).not.toBeCalled()
   })
 
+  it.each([
+    '/static/%%36%31dmin/secret.txt',
+    '/static/%6%31dmin/secret.txt',
+    '/static/%%361dmin/secret.txt',
+  ])('Should not bypass authentication through a second decode when opted in - %s', async (url) => {
+    const app = new Hono()
+    app.get('/static/admin/*', (c) => c.text('Unauthorized', 401))
+    app.use('/static/*', baseServeStatic({ getContent, allowPercentInPath: true }))
+
+    const protectedRes = await app.request('/static/admin/secret.txt')
+    expect(protectedRes.status).toBe(401)
+
+    const res = await app.request(url)
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('Hello in static/%61dmin/secret.txt')
+    expect(getContent).not.toBeCalledWith('static/admin/secret.txt', expect.anything())
+  })
+
   it('Should return 404 response - /static/not-found.txt', async () => {
     const res = await app.request('/static/not-found.txt')
     expect(res.status).toBe(404)
@@ -271,6 +289,25 @@ describe('Serve Static Middleware', () => {
     expect(res.headers.get('Vary')).toBe('Accept-Encoding')
     expect(res.headers.get('Content-Type')).toBe('application/octet-stream')
     expect(await res.text()).toBe('Hello in static/hello.unknown.br')
+  })
+
+  it('Should return a pre-compressed response when Accept-Encoding has q-values', async () => {
+    const app = new Hono().use(
+      '*',
+      baseServeStatic({
+        getContent,
+        precompressed: true,
+      })
+    )
+
+    const res = await app.request('/static/hello.html', {
+      headers: { 'Accept-Encoding': 'br;q=0, zstd;q=1.0, gzip;q=0.5' },
+    })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Content-Encoding')).toBe('zstd')
+    expect(res.headers.get('Vary')).toBe('Accept-Encoding')
+    expect(await res.text()).toBe('Hello in static/hello.html.zst')
   })
 
   it('Should not return a pre-compressed response - /static/not-found.txt', async () => {

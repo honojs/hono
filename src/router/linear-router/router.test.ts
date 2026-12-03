@@ -8,6 +8,17 @@ describe('LinearRouter', () => {
       {
         reason: 'UnsupportedPath',
         tests: [
+          'Multi match > `params` per a handler > GET /entry/123/show',
+          'Wildcard route /v1/*/:id/* with a parameter route',
+          'Wildcard route /v1/:first/*/:last/* with a parameter route',
+          'Overlapping wildcard routes',
+          'Parameter middleware with a wildcard route',
+          'Parameter middleware /prefix/:x{a}/* with static route /prefix/a/static',
+          'Parameter middleware /prefix/:x{a}/* with static route /prefix/a',
+          'Parameter middleware /prefix/:x{a}/:y{b}/* with static route /prefix/a/b/static',
+          'Middleware paths that do not nest',
+          'Equivalent parameter syntax in wildcard coverage',
+          'Static middleware parameter stashes across methods',
           'Capture regex pattern has trailing wildcard > GET /foo/bar/file.html',
           'Trailing wildcard after a middle wildcard > GET /acme/x/y with a named parameter',
           'Complex > Parameter with {.*} regexp',

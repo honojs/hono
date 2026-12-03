@@ -15,3 +15,4 @@ export const signalHook: {
   s?: (onChange: () => void) => SignalScope // create a scope for a component in the DOM renderer
   r?: <T>(fn: () => T) => T // run a component on the server
 } = {}
+export const RENDERED_JSX = Symbol('RENDERED_JSX')

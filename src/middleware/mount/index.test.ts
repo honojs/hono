@@ -189,9 +189,6 @@ describe('mount()', () => {
       ['/x*/*', '/x/y', '/y'],
       ['/x*/*', '/x/hello%2Fworld', '/hello%2Fworld'],
       ['/x*/y/*', '/x%25/y/foo%252Fbar', '/foo%252Fbar'],
-      ['/assets*', '/assets/hello', '/hello'],
-      ['/assets*', '/assets-v2/hello', '/-v2/hello'],
-      ['/x*/y*', '/xyz/yellow/hello', '/ellow/hello'],
     ])('Should strip %s up to the final wildcard from %s', async (route, path, expected) => {
       const app = new Hono()
       app.all(route, mount(anotherApp))
@@ -214,6 +211,72 @@ describe('mount()', () => {
 
       expect(res.status).toBe(200)
       expect(await res.text()).toBe(expected)
+    })
+  })
+
+  describe('With an optional regular expression parameter', () => {
+    it.each([
+      ['/mount/:id{[0-9]+}?', '/mount'],
+      ['/mount/:id{[0-9]+}?', '/mount/123'],
+      ['/mount/:id{[0-9]+}?', '/mount/123456789012'],
+      ['/mount/:path{.+}?', '/mount/aaaaaaaaaa/admin/secret'],
+      ['/mount/:v{v[0-9]+}?/:id?', '/mount/v1234567890123456/admin'],
+    ])(
+      'Should return 500 for unsupported automatic request rewriting of %s at %s',
+      async (route, path) => {
+        const anotherApp = vi.fn(() => new Response('Unexpected forwarding'))
+        const onError = vi.fn((err: Error) => new Response(err.message, { status: 500 }))
+        const app = new Hono()
+        app.onError(onError)
+        app.all(route, mount(anotherApp))
+
+        const res = await app.request(path)
+
+        expect(res.status).toBe(500)
+        expect(await res.text()).toBe(
+          `mount(): Optional regular expression parameters are not supported in "${route}".`
+        )
+        expect(onError).toHaveBeenCalledOnce()
+        expect(onError.mock.calls[0][0].constructor).toBe(Error)
+        expect(anotherApp).not.toHaveBeenCalled()
+      }
+    )
+
+    it.each(['/mount', '/mount/123'])(
+      'Should support separate route registrations for %s',
+      async (path) => {
+        const anotherApp = vi.fn((req: Request) => new Response(getPath(req)))
+        const app = new Hono()
+        app.all('/mount', mount(anotherApp))
+        app.all('/mount/:id{[0-9]+}', mount(anotherApp))
+
+        const res = await app.request(path)
+
+        expect(res.status).toBe(200)
+        expect(await res.text()).toBe('/')
+        expect(anotherApp).toHaveBeenCalledOnce()
+      }
+    )
+  })
+
+  describe('With a wildcard inside the last segment', () => {
+    it.each([
+      ['/assets*', '/assets/hello'],
+      ['/assets*', '/assets-v2/hello'],
+      ['/assets*', '/assets../admin/secret'],
+      ['/x*/y*', '/xyz/yellow/hello'],
+      ['/api/:tenant/assets*', '/api/acme/assets-v2/hello'],
+    ])('Should reject automatic request rewriting for %s at %s', async (route, path) => {
+      const anotherApp = vi.fn(() => new Response('AnotherApp'))
+      const app = new Hono()
+      app.onError((err, c) => c.text(err.message, 500))
+      app.all(route, mount(anotherApp))
+
+      const res = await app.request(path)
+
+      expect(res.status).toBe(500)
+      expect(await res.text()).toBe(`mount(): Wildcard must follow "/" in "${route}".`)
+      expect(anotherApp).not.toHaveBeenCalled()
     })
   })
 
@@ -301,6 +364,45 @@ describe('mount()', () => {
 
       expect(res.status).toBe(200)
       expect(await res.text()).toBe('/foo%252Fbar')
+    })
+
+    const rawPathApp = (req: Request) => new Response(new URL(req.url).pathname)
+
+    it('Should not turn an encoded backslash into a path separator', async () => {
+      const app = new Hono()
+      app.all('/api/admin/*', (c) => c.text('Unauthorized', 401))
+      app.all('/api/*', mount(rawPathApp))
+
+      let res = await app.request('/api/admin%5Csecret')
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('/admin%5Csecret')
+
+      res = await app.request('/api/foo/..%5Cadmin/secret')
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('/foo/..%5Cadmin/secret')
+    })
+
+    it('Should not resolve a double-encoded dot segment', async () => {
+      const app = new Hono()
+      app.all('/api/*', mount(rawPathApp))
+
+      const res = await app.request('/api/%252e%252e/admin')
+
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('/%252e%252e/admin')
+    })
+
+    it('Should strip the prefix with `strict: false`', async () => {
+      const app = new Hono({ strict: false })
+      app.all('/api/*', mount(anotherApp))
+
+      let res = await app.request('/api/hello/')
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('/hello')
+
+      res = await app.request('/api/')
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('/')
     })
   })
 
