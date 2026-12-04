@@ -68,4 +68,36 @@ describe('TrieRouter - method names from Object.prototype', () => {
       expect(router.match('GET', '/users/me')[0].map(([h]) => h)).toEqual(['me', 'id'])
     }
   )
+
+  describe('Split matches', () => {
+    const match = (router: TrieRouter<string>, path: string) =>
+      router.match('GET', path)[0].map(([handler, params]) => [handler, { ...params }])
+
+    it('Should not drop other routes when a split route does not match', () => {
+      const router = new TrieRouter<string>()
+      router.add('GET', '/*/:id?', 'optional')
+      router.add('GET', '/:folders{.+}/:number{[0-9]+}', 'numbered')
+
+      expect(match(router, '/a/b')).toEqual([
+        ['optional', {}],
+        ['optional', { id: 'b' }],
+      ])
+    })
+
+    it('Should capture as much as possible, like a regex', () => {
+      const router = new TrieRouter<string>()
+      router.add('GET', '/:folder{.+}/:file{.+}', 'file')
+
+      expect(match(router, '/albums/summer/postcard')).toEqual([
+        ['file', { folder: 'albums/summer', file: 'postcard' }],
+      ])
+    })
+
+    it('Should keep the first value of a repeated param name', () => {
+      const router = new TrieRouter<string>()
+      router.add('GET', '/:id/:id{[a-z]+}/:action', 'action')
+
+      expect(match(router, '/a/b/run')).toEqual([['action', { id: 'a', action: 'run' }]])
+    })
+  })
 })
