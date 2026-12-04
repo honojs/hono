@@ -8,6 +8,20 @@ There are some breaking changes.
 
 `hono` is now published as ESM only, and the CommonJS build is removed. On Node.js, version 22.12 or later is required. `require('hono')` still works there, because Node.js 22.12 can `require()` ES modules.
 
+With TypeScript, set `moduleResolution` to `bundler`, `node16` or `nodenext`. `moduleResolution: "node"` (`node10`) can not resolve the subpaths such as `hono/cookie`.
+
+```diff
+ {
+   "compilerOptions": {
+-    "moduleResolution": "node"
++    "module": "esnext",
++    "moduleResolution": "bundler"
+   }
+ }
+```
+
+If your TypeScript files are compiled to CommonJS, use `"module": "nodenext"`. `"module": "node16"` reports the error TS1479 for `import { Hono } from 'hono'`.
+
 ### Non-Error throws go to `onError`
 
 A non-Error value thrown from a handler or middleware, such as a string or a plain object, now goes to `onError` (500 by default) wrapped in an `Error`. The original value is available as `err.cause`, and a thrown string is also used as `err.message`. It no longer propagates out of `app.fetch()`.
@@ -51,6 +65,13 @@ const body = await c.req.json() // any
 // To
 const body = await c.req.json<{ name: string }>()
 ```
+
+### The request body is cached as one source
+
+`HonoRequest` keeps one source for the body, the text or the bytes, and builds the others from it. It no longer converts one cached value to another.
+
+- `c.req.json()` returns the same object every time.
+- `cloneRawRequest()` drops the `Content-Length` header when the bytes are rebuilt from the text and the length changes, for example with a BOM. The runtime sets it again.
 
 ### `c.json()` throws for a value that is not JSON serializable
 
