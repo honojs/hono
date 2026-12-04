@@ -1304,6 +1304,42 @@ describe('Middleware with app.HTTP_METHOD', () => {
   })
 })
 
+describe('c.isNotFound', () => {
+  const seen: (boolean | undefined)[] = []
+  const app = new Hono()
+  app.use(async (c, next) => {
+    await next()
+    seen.push(c.isNotFound)
+  })
+  app.get('/ok', (c) => c.text('ok'))
+  app.get('/handler', (c) => c.notFound())
+  app.get('/json', (c) => c.json({ error: 'no user' }, 404))
+
+  it.each([
+    ['a route returns a Response', '/ok', 200, undefined],
+    ['only middleware matches', '/nope', 404, true],
+    ['a handler calls c.notFound()', '/handler', 404, true],
+    ['a handler returns a 404 Response', '/json', 404, undefined],
+  ])('Should be set only for the Not Found handler: %s', async (_, path, status, expected) => {
+    seen.length = 0
+    const res = await app.request(path)
+    expect(res.status).toBe(status)
+    expect(seen).toEqual([expected])
+  })
+
+  it('Should be true in the Not Found handler when no route matches', async () => {
+    const app = new Hono()
+    let isNotFound: boolean | undefined
+    app.notFound((c) => {
+      isNotFound = c.isNotFound
+      return c.text('Custom Not Found', 404)
+    })
+    const res = await app.request('/nope')
+    expect(res.status).toBe(404)
+    expect(isNotFound).toBe(true)
+  })
+})
+
 describe('Not Found', () => {
   const app = new Hono()
 

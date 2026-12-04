@@ -384,6 +384,22 @@ export class Context<
    */
   error: Error | undefined
 
+  /**
+   * `.isNotFound` is `true` if the Not Found handler was called,
+   * because no route matched or a handler called `c.notFound()`.
+   *
+   * @example
+   * ```ts
+   * app.use('*', async (c, next) => {
+   *   await next()
+   *   if (c.isNotFound) {
+   *     // do something...
+   *   }
+   * })
+   * ```
+   */
+  isNotFound: boolean | undefined
+
   #status: StatusCode | undefined
   #executionCtx: FetchEventLike | ExecutionContext | undefined
   #res: Response | undefined
@@ -874,6 +890,7 @@ export class Context<
    */
   get notFound(): () => ReturnType<NotFoundHandler> {
     return () => {
+      this.isNotFound = true
       this.#notFoundHandler ??= () => createResponseInstance()
       return this.#notFoundHandler(this)
     }

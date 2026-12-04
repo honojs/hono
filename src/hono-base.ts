@@ -28,6 +28,8 @@ import type {
 import { COMPOSED_HANDLER, HANDLER_PARTS } from './utils/constants'
 import { getPath, getPathNoStrict, mergePath } from './utils/url'
 
+const callNotFound: NotFoundHandler = (c) => c.notFound()
+
 const notFoundHandler: NotFoundHandler = (c) => {
   return c.text('404 Not Found', 404)
 }
@@ -367,7 +369,7 @@ class Hono<
       let res: ReturnType<H>
       try {
         res = matchResult[0][0][0][0](c, async () => {
-          c.res = await this.#notFoundHandler(c)
+          c.res = await c.notFound()
         })
       } catch (err) {
         return this.#handleError(err, c)
@@ -376,14 +378,13 @@ class Hono<
       return res instanceof Promise
         ? res
             .then(
-              (resolved: Response | undefined) =>
-                resolved || (c.finalized ? c.res : this.#notFoundHandler(c))
+              (resolved: Response | undefined) => resolved || (c.finalized ? c.res : c.notFound())
             )
             .catch((err: unknown) => this.#handleError(err, c))
-        : (res ?? this.#notFoundHandler(c))
+        : (res ?? c.notFound())
     }
 
-    const composed = compose(matchResult[0], this.errorHandler, this.#notFoundHandler)
+    const composed = compose(matchResult[0], this.errorHandler, callNotFound)
 
     return (async () => {
       try {
