@@ -7,8 +7,9 @@ export class TrieRouter<T> implements Router<T> {
   #node: Node<T> = new Node()
 
   add(method: string, path: string, handler: T) {
+    const route = {}
     for (const result of checkOptionalParameter(path) || [path]) {
-      this.#node.insert(method, result, handler)
+      this.#node.insert(method, result, handler, route)
     }
   }
 
