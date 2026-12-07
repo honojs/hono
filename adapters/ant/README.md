@@ -6,8 +6,6 @@
 ant add @hono/ant
 ```
 
-The package is also published to [JSR](https://jsr.io/@hono/ant).
-
 ## License
 
 MIT
