@@ -184,9 +184,8 @@ const createSubscribe =
     })
   }
 
-// A signal or a computed created outside a component is made once, and on the server every request
-// reads the same one. So a value written to it would be shown to the next request. In a server
-// render it is read as it was created, and what was written is ignored.
+// A signal created outside a component is shared by all requests on the server. The server render
+// reads it as it was created.
 let hasWarned = false
 const warnSharedWrite = (): void => {
   if (!hasWarned) {
@@ -201,7 +200,6 @@ const warnSharedWrite = (): void => {
 const createSignal = <T>(initialValue: T): Signal<T> => {
   let value = initialValue
   const reactive: Reactive = { v: 0, s: new Set() }
-  // the one created in a component on the server is made for each render
   const shared = !isServerRender
   const read = () => {
     if (shared && isServerRender) {
@@ -276,12 +274,9 @@ const createComputed = <T>(fn: () => T): ReadonlySignal<T> => {
       checkedAt = globalVersion
     },
   }
-  // the one created in a component on the server is made for each render
   const shared = !isServerRender
   const read = () => {
     if (shared && isServerRender) {
-      // The cached value may come from a written value. Here the signals read in `fn` are read as
-      // they were created. It is not cached, because `fn` may read a value of the request.
       return fn()
     }
     reactive.r!()

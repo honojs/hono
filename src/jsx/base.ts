@@ -45,7 +45,6 @@ export type SignalLike<T = unknown> = {
   readonly [SIGNAL]: true
 }
 type SignalChild = SignalLike<string | number | boolean | null | undefined>
-// The value of a signal passed as a child or an attribute is read on the server, like in a component
 const readSignal = <T>(signal: SignalLike<T>): T =>
   signalHook.r ? signalHook.r(() => signal.value) : signal.value
 type WithSignal<T> = {

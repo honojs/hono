@@ -642,13 +642,11 @@ describe('SSR', () => {
       )
       expect((<Hello />).toString()).toBe('<p>hello nobody nobody</p>')
       expect(warn).not.toHaveBeenCalled()
-      // every request reads the same signal, so the next one would see this value
       user.value = 'alice'
       expect((<Hello />).toString()).toBe('<p>hello nobody nobody</p>')
       expect((<Hello />).toString()).toBe('<p>hello nobody nobody</p>')
       expect(warn).toHaveBeenCalledTimes(1)
       expect(warn.mock.calls[0][0]).toMatch(/written on the server/)
-      // outside a server render it is a signal as usual
       expect(user.value).toBe('alice')
     })
 
@@ -662,7 +660,6 @@ describe('SSR', () => {
       const items = signal<string[]>([])
       const count = computed(() => items.value.length)
       items.value = ['apple']
-      // the computed has the written value cached
       expect(count.value).toBe(1)
       const Badge = () => <span>{count.value}</span>
       expect((<p>{count}</p>).toString()).toBe('<p>0</p>')
@@ -677,11 +674,9 @@ describe('SSR', () => {
       const Badge = () => <span>{count.value}</span>
       expect((<Badge />).toString()).toBe('<span>1</span>')
       items.value = []
-      // a value that is not a signal is read as it is now
       tax = 2
       expect((<Badge />).toString()).toBe('<span>2</span>')
       expect((<p>{count}</p>).toString()).toBe('<p>2</p>')
-      // outside a server render it follows the signal
       expect(count.value).toBe(0)
     })
 
