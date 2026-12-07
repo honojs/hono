@@ -140,7 +140,7 @@ describe('JSX Signal', () => {
     })
     expect(effectCount).toBe(0)
     const res = await app.request('http://localhost/about')
-    expect(await res.text()).toBe('<p title="Hono - /about">Hono - /about 1</p>')
+    expect(await res.text()).toBe('<p title="&lt;Hono&gt; - /about">&lt;Hono&gt; - /about 1</p>')
   })
 })
 
