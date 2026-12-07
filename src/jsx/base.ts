@@ -45,6 +45,9 @@ export type SignalLike<T = unknown> = {
   readonly [SIGNAL]: true
 }
 type SignalChild = SignalLike<string | number | boolean | null | undefined>
+// The value of a signal passed as a child or an attribute is read on the server, like in a component
+const readSignal = <T>(signal: SignalLike<T>): T =>
+  signalHook.r ? signalHook.r(() => signal.value) : signal.value
 type WithSignal<T> = {
   [K in keyof T]: K extends 'children' | 'ref' | 'dangerouslySetInnerHTML' | `on${string}`
     ? T[K]
@@ -255,7 +258,7 @@ const childrenToStringToBuffer = (children: Child[], buffer: StringBufferWithCal
     } else if (Array.isArray(child)) {
       childrenToStringToBuffer(child, buffer)
     } else if ((child as SignalLike)[SIGNAL]) {
-      childrenToStringToBuffer([(child as SignalLike<Child>).value], buffer)
+      childrenToStringToBuffer([readSignal(child as SignalLike<Child>)], buffer)
     }
   }
 }
@@ -352,7 +355,7 @@ export class JSXNode implements HtmlEscaped {
         continue
       }
       if (typeof v === 'object' && v !== null && v[SIGNAL]) {
-        v = v.value
+        v = readSignal(v)
       }
       if (key === 'children') {
         // skip children

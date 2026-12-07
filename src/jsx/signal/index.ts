@@ -184,10 +184,32 @@ const createSubscribe =
     })
   }
 
+// A signal or a computed created outside a component is made once, and on the server every request
+// reads the same one. So a value written to it would be shown to the next request. In a server
+// render it is read as it was created, and what was written is ignored.
+let hasWarned = false
+const warnSharedWrite = (): void => {
+  if (!hasWarned) {
+    hasWarned = true
+    console.warn(
+      'A signal created outside a component was written on the server. The server render ignores ' +
+        'the written value, because the signal is shared by all requests. Write to it only in the browser.'
+    )
+  }
+}
+
 const createSignal = <T>(initialValue: T): Signal<T> => {
   let value = initialValue
   const reactive: Reactive = { v: 0, s: new Set() }
+  // the one created in a component on the server is made for each render
+  const shared = !isServerRender
   const read = () => {
+    if (shared && isServerRender) {
+      if (reactive.v) {
+        warnSharedWrite()
+      }
+      return initialValue
+    }
     track(reactive)
     return value
   }
@@ -204,7 +226,7 @@ const createSignal = <T>(initialValue: T): Signal<T> => {
         notify(reactive)
       }
     },
-    peek: () => value,
+    peek: () => (shared && isServerRender ? initialValue : value),
     subscribe: createSubscribe(read),
   }
 }
@@ -254,7 +276,14 @@ const createComputed = <T>(fn: () => T): ReadonlySignal<T> => {
       checkedAt = globalVersion
     },
   }
+  // the one created in a component on the server is made for each render
+  const shared = !isServerRender
   const read = () => {
+    if (shared && isServerRender) {
+      // The cached value may come from a written value. Here the signals read in `fn` are read as
+      // they were created. It is not cached, because `fn` may read a value of the request.
+      return fn()
+    }
     reactive.r!()
     track(reactive)
     if (state === 3) {
@@ -390,6 +419,11 @@ signalHook.r = (fn) => {
  * In a component, the signal is created in the first render and kept until the component is
  * unmounted. `signal()`, `computed()` and `effect()` have to be called in the same order in every
  * render, so do not call them in a condition or a loop. It throws if the order changes.
+ *
+ * A signal created outside a component is shared by all requests on the server. So the server
+ * render reads it as it was created, and ignores a value written to it. Write to it only in the
+ * browser. A signal created after `await` in an async component is treated in the same way, so
+ * create it before `await`.
  *
  * @experimental
  * `signal` is an experimental feature.

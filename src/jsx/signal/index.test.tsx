@@ -624,6 +624,84 @@ describe('SSR', () => {
     expect((<Counter initial={2} />).toString()).toBe('<p>2 * 2 = 4</p>')
   })
 
+  describe('a signal created outside a component and written on the server', () => {
+    let warn: ReturnType<typeof vi.spyOn>
+    beforeEach(() => {
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    })
+    afterEach(() => {
+      warn.mockRestore()
+    })
+
+    it('should ignore the written value in a component, and warn once', () => {
+      const user = signal('nobody')
+      const Hello = () => (
+        <p>
+          hello {user.value} {user.peek()}
+        </p>
+      )
+      expect((<Hello />).toString()).toBe('<p>hello nobody nobody</p>')
+      expect(warn).not.toHaveBeenCalled()
+      // every request reads the same signal, so the next one would see this value
+      user.value = 'alice'
+      expect((<Hello />).toString()).toBe('<p>hello nobody nobody</p>')
+      expect((<Hello />).toString()).toBe('<p>hello nobody nobody</p>')
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).toMatch(/written on the server/)
+      // outside a server render it is a signal as usual
+      expect(user.value).toBe('alice')
+    })
+
+    it('should ignore the written value passed as a child or an attribute', () => {
+      const text = signal('a')
+      text.value = 'b'
+      expect((<p title={text}>{text}</p>).toString()).toBe('<p title="a">a</p>')
+    })
+
+    it('should ignore the written value read through a computed', () => {
+      const items = signal<string[]>([])
+      const count = computed(() => items.value.length)
+      items.value = ['apple']
+      // the computed has the written value cached
+      expect(count.value).toBe(1)
+      const Badge = () => <span>{count.value}</span>
+      expect((<p>{count}</p>).toString()).toBe('<p>0</p>')
+      expect((<Badge />).toString()).toBe('<span>0</span>')
+      expect(count.value).toBe(1)
+    })
+
+    it('should compute a computed created outside a component for each read', () => {
+      const items = signal<string[]>(['apple'])
+      let tax = 1
+      const count = computed(() => items.value.length * tax)
+      const Badge = () => <span>{count.value}</span>
+      expect((<Badge />).toString()).toBe('<span>1</span>')
+      items.value = []
+      // a value that is not a signal is read as it is now
+      tax = 2
+      expect((<Badge />).toString()).toBe('<span>2</span>')
+      expect((<p>{count}</p>).toString()).toBe('<p>2</p>')
+      // outside a server render it follows the signal
+      expect(count.value).toBe(0)
+    })
+
+    it('should not ignore the value written to a signal created in the component', () => {
+      const Counter = ({ initial }: { initial: number }) => {
+        const count = signal(0)
+        const double = computed(() => count.value * 2)
+        count.value = initial
+        return (
+          <p>
+            {count} {double}
+          </p>
+        )
+      }
+      expect((<Counter initial={1} />).toString()).toBe('<p>1 2</p>')
+      expect((<Counter initial={2} />).toString()).toBe('<p>2 4</p>')
+      expect(warn).not.toHaveBeenCalled()
+    })
+  })
+
   it('should not run the effect in a component', () => {
     const count = signal(0)
     const fn = vi.fn(() => {
