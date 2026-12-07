@@ -184,10 +184,30 @@ const createSubscribe =
     })
   }
 
+// A signal created outside a component is shared by all requests on the server. The server render
+// reads it as it was created.
+let hasWarned = false
+const warnSharedWrite = (): void => {
+  if (!hasWarned) {
+    hasWarned = true
+    console.warn(
+      'A signal created outside a component was written on the server. The server render ignores ' +
+        'the written value, because the signal is shared by all requests. Write to it only in the browser.'
+    )
+  }
+}
+
 const createSignal = <T>(initialValue: T): Signal<T> => {
   let value = initialValue
   const reactive: Reactive = { v: 0, s: new Set() }
+  const shared = !isServerRender
   const read = () => {
+    if (shared && isServerRender) {
+      if (reactive.v) {
+        warnSharedWrite()
+      }
+      return initialValue
+    }
     track(reactive)
     return value
   }
@@ -204,7 +224,7 @@ const createSignal = <T>(initialValue: T): Signal<T> => {
         notify(reactive)
       }
     },
-    peek: () => value,
+    peek: () => (shared && isServerRender ? initialValue : value),
     subscribe: createSubscribe(read),
   }
 }
@@ -254,7 +274,11 @@ const createComputed = <T>(fn: () => T): ReadonlySignal<T> => {
       checkedAt = globalVersion
     },
   }
+  const shared = !isServerRender
   const read = () => {
+    if (shared && isServerRender) {
+      return fn()
+    }
     reactive.r!()
     track(reactive)
     if (state === 3) {
@@ -390,6 +414,11 @@ signalHook.r = (fn) => {
  * In a component, the signal is created in the first render and kept until the component is
  * unmounted. `signal()`, `computed()` and `effect()` have to be called in the same order in every
  * render, so do not call them in a condition or a loop. It throws if the order changes.
+ *
+ * A signal created outside a component is shared by all requests on the server. So the server
+ * render reads it as it was created, and ignores a value written to it. Write to it only in the
+ * browser. A signal created after `await` in an async component is treated in the same way, so
+ * create it before `await`.
  *
  * @experimental
  * `signal` is an experimental feature.
