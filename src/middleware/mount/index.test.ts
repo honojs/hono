@@ -185,6 +185,9 @@ describe('mount()', () => {
       ['/a/*/b/*', '/a/one/b', '/'],
       ['/foo/*/*', '/foo/x/y/z', '/y/z'],
       ['/x*/y/*', '/xabc/y/hello', '/hello'],
+      ['/x*/y/*', '/x/y/hello', '/hello'],
+      ['/x*/*', '/x/y', '/y'],
+      ['/x*/*', '/x/hello%2Fworld', '/hello%2Fworld'],
       ['/x*/y/*', '/x%25/y/foo%252Fbar', '/foo%252Fbar'],
     ])('Should strip %s up to the final wildcard from %s', async (route, path, expected) => {
       const app = new Hono()
@@ -198,6 +201,7 @@ describe('mount()', () => {
 
     it.each([
       ['/x*/:id/*', '/xabc/123/hello', '/hello'],
+      ['/x*/:id/*', '/x/123/hello', '/hello'],
       ['/a/*/b/:prefix{.+}/c/*', '/a/one/b/two/three/c/four/five', '/four/five'],
     ])('Should resolve wildcards and parameters in %s for %s', async (route, path, expected) => {
       const app = new Hono()

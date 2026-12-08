@@ -23,7 +23,7 @@ export const splitRoutingPath = (routePath: string): string[] => {
 const extractGroupsFromPath = (path: string): { groups: [string, string][]; path: string } => {
   const groups: [string, string][] = []
 
-  path = path.replace(/\{[^}]+\}/g, (match, index) => {
+  path = path.replace(/\{(?:\{[\d,]+\}|[^}])+\}/g, (match, index) => {
     const mark = `@${index}`
     groups.push([mark, match])
     return mark
@@ -149,24 +149,6 @@ export const getPath = (request: Request): string => {
   return url.slice(start, i)
 }
 
-/**
- * @deprecated
- * Use the `URL` API instead.
- */
-export const getQueryStrings = (url: string): string => {
-  const queryIndex = url.indexOf('?', 8)
-  if (queryIndex === -1) {
-    return ''
-  }
-
-  const hashIndex = url.indexOf('#', 8)
-  return hashIndex === -1
-    ? url.slice(queryIndex)
-    : queryIndex < hashIndex
-      ? url.slice(queryIndex, hashIndex)
-      : ''
-}
-
 export const getPathNoStrict = (request: Request): string => {
   const result = getPath(request)
 
@@ -195,43 +177,6 @@ export const mergePath: (...paths: string[]) => string = (
   return `${base?.[0] === '/' ? '' : '/'}${base}${
     sub === '/' ? '' : `${base?.at(-1) === '/' ? '' : '/'}${sub?.[0] === '/' ? sub.slice(1) : sub}`
   }`
-}
-
-export const checkOptionalParameter = (path: string): string[] | null => {
-  /*
-    If path is `/api/animals/:type?` it will return:
-    [`/api/animals`, `/api/animals/:type`]
-    in other cases it will return null
-  */
-
-  if (path.charCodeAt(path.length - 1) !== 63 || !path.includes(':')) {
-    return null
-  }
-
-  const segments = path.split('/')
-  const results: string[] = []
-  let basePath = ''
-
-  segments.forEach((segment) => {
-    if (segment !== '' && !/\:/.test(segment)) {
-      basePath += '/' + segment
-    } else if (/\:/.test(segment)) {
-      if (segment.charCodeAt(segment.length - 1) === 63) {
-        if (results.length === 0 && basePath === '') {
-          results.push('/')
-        } else {
-          results.push(basePath)
-        }
-        const optionalSegment = segment.slice(0, -1)
-        basePath += '/' + optionalSegment
-        results.push(basePath)
-      } else {
-        basePath += '/' + segment
-      }
-    }
-  })
-
-  return results.filter((v, i, a) => a.indexOf(v) === i)
 }
 
 export const tryDecodeURIComponent = (str: string): string =>

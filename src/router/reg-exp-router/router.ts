@@ -4,11 +4,15 @@ import {
   METHOD_NAME_ALL,
   UnsupportedPathError,
 } from '../../router'
-import { checkOptionalParameter } from '../../utils/url'
-import { createNullObject } from '../utils'
+import { checkOptionalParameter, createNullObject } from '../utils'
 import type { HandlerData, StaticMap, Matcher, MatcherMap } from './matcher'
 import { match, emptyParam } from './matcher'
-import { ONLY_WILDCARD_REG_EXP_STR, PATH_ERROR, TAIL_WILDCARD_REG_EXP_STR } from './node'
+import {
+  ONLY_WILDCARD_REG_EXP_STR,
+  PATH_ERROR,
+  PREFIXED_WILDCARD_REG_EXP_STR,
+  TAIL_WILDCARD_REG_EXP_STR,
+} from './node'
 import { Trie } from './trie'
 
 type HandlerWithMetadata<T> = [T, string] // [handler, path]
@@ -24,7 +28,8 @@ function covers(wildcard: string[], target: string[]): boolean {
   const last = wildcard.length - 1
   for (let i = 0; i < last; i++) {
     if (wildcard[i] !== target[i]) {
-      return false
+      // `x*` right before the trailing `/*` may take nothing, so `/x*/*` also matches `/x`
+      return i === last - 1 && wildcard[i] === PREFIXED_WILDCARD_REG_EXP_STR && target.length === i
     }
   }
   return (

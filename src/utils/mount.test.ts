@@ -6,15 +6,6 @@ import { getPath } from './url'
 
 describe.each([
   [
-    'app.mount()',
-    (
-      app: Hono,
-      path: string,
-      handler: ApplicationHandler,
-      replaceRequest?: MountReplaceRequest | false
-    ) => app.mount(path, handler, { replaceRequest }),
-  ],
-  [
     'mount()',
     (
       app: Hono,
@@ -395,7 +386,6 @@ describe.each([
 })
 
 it.each([
-  ['app.mount()', (app: Hono, handler: ApplicationHandler) => app.mount('/', handler)],
   ['mount()', (app: Hono, handler: ApplicationHandler) => app.all('/*', mount(handler))],
 ] as const)('%s should reject repeated slashes at the root mount', async (_name, register) => {
   const app = new Hono({ strict: false })

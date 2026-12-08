@@ -10,7 +10,8 @@ import { html, raw } from '../helper/html'
 import type { HtmlEscapedString, StringBuffer } from '../utils/html'
 import { escapeToBuffer, stringBufferToString } from '../utils/html'
 import { attributeToBuffer, markRenderedJSX } from './base'
-import { PERMALINK } from './constants'
+import type { SignalLike } from './base'
+import { PERMALINK, SIGNAL } from './constants'
 import { isValidAttributeName } from './utils'
 
 export const jsxTemplate: typeof html = (strings, ...values) => {
@@ -24,6 +25,9 @@ export const jsxAttr = (
 ): HtmlEscapedString | Promise<HtmlEscapedString> => {
   if (!isValidAttributeName(key)) {
     return raw('')
+  }
+  if (typeof v === 'object' && v !== null && (v as unknown as SignalLike)[SIGNAL]) {
+    return jsxAttr(key, (v as unknown as SignalLike<string>).value)
   }
   if (typeof v === 'string') {
     const buffer: StringBuffer = [`${key}="`]

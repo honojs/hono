@@ -1,12 +1,10 @@
 import { Hono } from '../hono'
 import {
-  checkOptionalParameter,
   getPath,
   getPathNoStrict,
   getPattern,
   getQueryParam,
   getQueryParams,
-  getQueryStrings,
   mergePath,
   splitPath,
   splitRoutingPath,
@@ -48,6 +46,16 @@ describe('url', () => {
 
     ps = splitRoutingPath('/users/:dept{\\d+}/:@name{[0-9a-zA-Z_-]{3,10}}')
     expect(ps).toStrictEqual(['users', ':dept{\\d+}', ':@name{[0-9a-zA-Z_-]{3,10}}'])
+  })
+
+  it.each([
+    ['/x/:prefix{a{2}/b}/x', ['x', ':prefix{a{2}/b}', 'x']],
+    [
+      '/:first{[a-z]{1,3}/b}/:second{[0-9]{2,}/c}',
+      [':first{[a-z]{1,3}/b}', ':second{[0-9]{2,}/c}'],
+    ],
+  ])('Should preserve regex quantifiers and slashes when splitting %s', (path, expected) => {
+    expect(splitRoutingPath(path)).toStrictEqual(expected)
   })
 
   describe('getPattern', () => {
@@ -222,23 +230,6 @@ describe('url', () => {
     })
   })
 
-  describe('getQueryStrings', () => {
-    it('getQueryStrings', () => {
-      let qs = getQueryStrings('https://example.com/hello?name=foo&name=bar&age=20')
-      expect(qs).toBe('?name=foo&name=bar&age=20')
-      qs = getQueryStrings('https://example.com/hello?')
-      expect(qs).toBe('?')
-      qs = getQueryStrings('https://example.com/hello')
-      expect(qs).toBe('')
-      qs = getQueryStrings('https://example.com/hello?name=foo&name=bar&age=20#hash')
-      expect(qs).toBe('?name=foo&name=bar&age=20')
-      qs = getQueryStrings('https://example.com/hello#?name=probe')
-      expect(qs).toBe('')
-      qs = getQueryStrings('https://example.com/hello?name=foo%23bar#hash')
-      expect(qs).toBe('?name=foo%23bar')
-    })
-  })
-
   describe('getPathNoStrict', () => {
     it('getPathNoStrict - no strict is false', () => {
       let path = getPathNoStrict(new Request('https://example.com/hello/'))
@@ -286,31 +277,6 @@ describe('url', () => {
     })
     it('Should be `/`', () => {
       expect(mergePath('/', '/')).toBe('/')
-    })
-  })
-
-  describe('checkOptionalParameter', () => {
-    it('checkOptionalParameter', () => {
-      expect(checkOptionalParameter('/api/animals/:type?')).toEqual([
-        '/api/animals',
-        '/api/animals/:type',
-      ])
-      expect(checkOptionalParameter('/api/animals/type?')).toBeNull()
-      expect(checkOptionalParameter('/api/animals/:type')).toBeNull()
-      expect(checkOptionalParameter('/api/animals')).toBeNull()
-      expect(checkOptionalParameter('/api/:animals?/type')).toBeNull()
-      expect(checkOptionalParameter('/api/animals/:type?/')).toBeNull()
-      expect(checkOptionalParameter('/:optional?')).toEqual(['/', '/:optional'])
-      expect(checkOptionalParameter('/v1/leaderboard/:version?/:platform?')).toEqual([
-        '/v1/leaderboard',
-        '/v1/leaderboard/:version',
-        '/v1/leaderboard/:version/:platform',
-      ])
-      expect(checkOptionalParameter('/api/:version/animal/:type?')).toEqual([
-        '/api/:version/animal',
-        '/api/:version/animal/:type',
-      ])
-      expect(checkOptionalParameter('/api/:id{[0-9]?}?')).toEqual(['/api', '/api/:id{[0-9]?}'])
     })
   })
 

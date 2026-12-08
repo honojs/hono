@@ -6,7 +6,7 @@ import type {
   StringBuffer,
   StringBufferWithCallbacks,
 } from '../utils/html'
-import { DOM_RENDERER, DOM_MEMO, RENDERED_JSX } from './constants'
+import { DOM_RENDERER, DOM_MEMO, RENDERED_JSX, SIGNAL, signalHook } from './constants'
 import {
   captureRenderContext,
   createContext,
@@ -37,6 +37,25 @@ export type FC<P = Props> = {
 }
 export type DOMAttributes = HonoJSX.HTMLAttributes
 
+// The shape of a signal created by `hono/jsx/signal`. The renderers depend only on this shape.
+export type SignalLike<T = unknown> = {
+  readonly value: T
+  peek(): T
+  subscribe(fn: (value: T) => void): () => void
+  readonly [SIGNAL]: true
+}
+type SignalChild = SignalLike<string | number | boolean | null | undefined>
+const readSignal = <T>(signal: SignalLike<T>): T =>
+  signalHook.r ? signalHook.r(() => signal.value) : signal.value
+type WithSignal<T> = {
+  [K in keyof T]: K extends 'children' | 'ref' | 'dangerouslySetInnerHTML' | `on${string}`
+    ? T[K]
+    : T[K] | SignalLike<T[K]>
+}
+type IntrinsicElementsWithSignal = {
+  [K in keyof HonoJSX.IntrinsicElements]: WithSignal<HonoJSX.IntrinsicElements[K]>
+}
+
 // eslint-disable-next-line @typescript-eslint/no-namespace
 export namespace JSX {
   export type Element = HtmlEscapedString | Promise<HtmlEscapedString>
@@ -46,7 +65,7 @@ export namespace JSX {
   }
   // `HonoJSX.IntrinsicElements`, not the top-level alias: the bundled dts emit renames the namespace
   // import correctly but drops an import alias that collides with this member name (TS2310).
-  export interface IntrinsicElements extends HonoJSX.IntrinsicElements {
+  export interface IntrinsicElements extends IntrinsicElementsWithSignal {
     [tagName: string]: Props
   }
   export interface IntrinsicAttributes {
@@ -126,7 +145,8 @@ const resolveFunctionComponentResult = (
     if (
       typeof resolved !== 'string' &&
       !Array.isArray(resolved) &&
-      !(resolved instanceof JSXNode)
+      !(resolved instanceof JSXNode) &&
+      !(resolved as SignalChild)?.[SIGNAL]
     ) {
       return resolved
     }
@@ -236,6 +256,8 @@ const childrenToStringToBuffer = (children: Child[], buffer: StringBufferWithCal
       buffer.unshift('', child)
     } else if (Array.isArray(child)) {
       childrenToStringToBuffer(child, buffer)
+    } else if ((child as SignalLike)[SIGNAL]) {
+      childrenToStringToBuffer([readSignal(child as SignalLike<Child>)], buffer)
     }
   }
 }
@@ -248,6 +270,7 @@ export type Child =
   | null
   | undefined
   | boolean
+  | SignalChild
   | Child[]
 
 export const renderChildren = (children: Child[]): HtmlEscapedString | Promise<HtmlEscapedString> =>
@@ -330,6 +353,9 @@ export class JSXNode implements HtmlEscaped {
       if (!isValidAttributeName(key)) {
         continue
       }
+      if (typeof v === 'object' && v !== null && v[SIGNAL]) {
+        v = readSignal(v)
+      }
       if (key === 'children') {
         // skip children
       } else if (
@@ -370,7 +396,10 @@ class JSXFunctionNode extends JSXNode {
       props.children = children.length === 1 ? children[0] : children
     }
 
-    const res = (this.tag as Function).call(null, props)
+    const run = signalHook.r
+    const res = run
+      ? run(() => (this.tag as Function).call(null, props))
+      : (this.tag as Function).call(null, props)
 
     if (typeof res === 'boolean' || res == null) {
       // boolean or null or undefined
@@ -384,8 +413,8 @@ class JSXFunctionNode extends JSXNode {
       }
     } else if (res instanceof JSXNode) {
       res.toStringToBuffer(buffer)
-    } else if (Array.isArray(res)) {
-      childrenToStringToBuffer(res, buffer)
+    } else if (Array.isArray(res) || res[SIGNAL]) {
+      childrenToStringToBuffer([res], buffer)
     } else if (typeof res === 'number' || (res as HtmlEscaped).isEscaped) {
       buffer[0] += res
       if (res.callbacks) {

@@ -4,10 +4,9 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { compose } from './compose'
+import { compose, toError } from './compose'
 import { Context } from './context'
 import type { ExecutionContext } from './context'
-import { routePath } from './helper/route'
 import type { Router } from './router'
 import { METHODS, METHOD_NAME_ALL, METHOD_NAME_ALL_LOWERCASE } from './router'
 import type {
@@ -26,8 +25,7 @@ import type {
   RouterRoute,
   Schema,
 } from './types'
-import { COMPOSED_HANDLER } from './utils/constants'
-import { createMountedRequest } from './utils/mount'
+import { COMPOSED_HANDLER, HANDLER_PARTS } from './utils/constants'
 import { getPath, getPathNoStrict, mergePath } from './utils/url'
 
 const notFoundHandler: NotFoundHandler = (c) => {
@@ -102,15 +100,6 @@ export type HonoOptions<E extends Env> = {
       getPath?: never
     }
 )
-
-type MountOptionHandler = (c: Context) => unknown
-type MountReplaceRequest = (originalRequest: Request) => Request
-type MountOptions =
-  | MountOptionHandler
-  | {
-      optionHandler?: MountOptionHandler
-      replaceRequest?: MountReplaceRequest | false
-    }
 
 class Hono<
   E extends Env = Env,
@@ -241,8 +230,17 @@ class Hono<
       if (app.errorHandler === errorHandler) {
         handler = r.handler
       } else {
-        handler = async (c: Context, next: Next) =>
-          (await compose([], app.errorHandler)(c, () => r.handler(c, next))).res
+        handler = async (c: Context, next: Next) => {
+          // `c.errorHandler` is read-only for users
+          const writable = c as { errorHandler: ErrorHandler | undefined }
+          const outer = c.errorHandler
+          writable.errorHandler = app.errorHandler as ErrorHandler
+          try {
+            return (await compose([], app.errorHandler)(c, () => r.handler(c, next))).res
+          } finally {
+            writable.errorHandler = outer
+          }
+        }
         ;(handler as any)[COMPOSED_HANDLER] = r.handler
       }
 
@@ -274,6 +272,8 @@ class Hono<
 
   /**
    * `.onError()` handles an error and returns a customized Response.
+   * Non-Error values thrown by handlers are wrapped in an Error with the original value as its cause.
+   * If the thrown value is a string, it is also used as the error message.
    *
    * @see {@link https://hono.dev/docs/api/hono#error-handling}
    *
@@ -313,96 +313,13 @@ class Hono<
     return this
   }
 
-  /**
-   * `.mount()` allows you to mount applications built with other frameworks into your Hono application.
-   *
-   * @deprecated Use `mount()` from `hono/mount` instead. `.mount()` will be removed in v5.
-   *
-   * @see {@link https://hono.dev/docs/api/hono#mount}
-   *
-   * @param {string} path - base Path
-   * @param {Function} applicationHandler - other Request Handler
-   * @param {MountOptions} [options] - options of `.mount()`
-   * @returns {Hono} mounted Hono instance
-   * @throws {Error} If automatic request rewriting encounters duplicate path parameter names or an optional regular expression parameter.
-   * @throws {HTTPException} With status 400 if automatic request rewriting cannot safely preserve the routed path.
-   *
-   * @example
-   * ```ts
-   * import { Router as IttyRouter } from 'itty-router'
-   * import { Hono } from 'hono'
-   * // Create itty-router application
-   * const ittyRouter = IttyRouter()
-   * // GET /itty-router/hello
-   * ittyRouter.get('/hello', () => new Response('Hello from itty-router'))
-   *
-   * const app = new Hono()
-   * app.mount('/itty-router', ittyRouter.handle)
-   * ```
-   *
-   * @example
-   * ```ts
-   * const app = new Hono()
-   * // Send the request to another application without modification.
-   * app.mount('/app', anotherApp, {
-   *   replaceRequest: (req) => req,
-   * })
-   * ```
-   */
-  mount(
-    path: string,
-    applicationHandler: (request: Request, ...args: any) => Response | Promise<Response>,
-    options?: MountOptions
-  ): Hono<E, S, BasePath, CurrentPath> {
-    // handle options
-    let replaceRequest: MountReplaceRequest | undefined
-    let optionHandler: MountOptionHandler | undefined
-    if (options) {
-      if (typeof options === 'function') {
-        optionHandler = options
-      } else {
-        optionHandler = options.optionHandler
-        if (options.replaceRequest === false) {
-          replaceRequest = (request) => request
-        } else {
-          replaceRequest = options.replaceRequest
-        }
-      }
-    }
-
-    // prepare handlers for request
-    const getOptions: (c: Context) => unknown[] = optionHandler
-      ? (c) => {
-          const options = optionHandler!(c)
-          return Array.isArray(options) ? options : [options]
-        }
-      : (c) => {
-          let executionContext: ExecutionContext | undefined = undefined
-          try {
-            executionContext = c.executionCtx
-          } catch {} // Do nothing
-          return [c.env, executionContext]
-        }
-    const defaultReplaceRequest = (c: Context): Request => {
-      const mountedRoutePath = routePath(c)
-      return createMountedRequest(c, mountedRoutePath.replace(/\/?\*$/, ''), mountedRoutePath)
-    }
-
-    const handler: MiddlewareHandler = async (c, next) => {
-      const request = replaceRequest ? replaceRequest(c.req.raw) : defaultReplaceRequest(c)
-      const res = await applicationHandler(request, ...getOptions(c))
-
-      if (res) {
-        return res
-      }
-
-      await next()
-    }
-    this.#addRoute(METHOD_NAME_ALL, mergePath(path, '*'), handler)
-    return this
-  }
-
   #addRoute(method: string, path: string, handler: H, baseRoutePath?: string): void {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const parts: H[] | undefined = (handler as any)[HANDLER_PARTS]
+    if (parts) {
+      parts.forEach((part) => this.#addRoute(method, path, part, baseRoutePath))
+      return
+    }
     path = mergePath(this._basePath, path)
     const r: RouterRoute = {
       basePath:
@@ -416,10 +333,9 @@ class Hono<
   }
 
   #handleError(err: unknown, c: Context<E>): Response | Promise<Response> {
-    if (err instanceof Error) {
-      return this.errorHandler(err, c)
-    }
-    throw err
+    const error = toError(err)
+    c.error = error
+    return this.errorHandler(error, c)
   }
 
   #dispatch(
@@ -443,6 +359,7 @@ class Hono<
       env,
       executionCtx,
       notFoundHandler: this.#notFoundHandler,
+      errorHandler: this.errorHandler,
     })
 
     // Do not `compose` if it has only one handler
@@ -462,7 +379,7 @@ class Hono<
               (resolved: Response | undefined) =>
                 resolved || (c.finalized ? c.res : this.#notFoundHandler(c))
             )
-            .catch((err: Error) => this.#handleError(err, c))
+            .catch((err: unknown) => this.#handleError(err, c))
         : (res ?? this.#notFoundHandler(c))
     }
 
@@ -533,31 +450,6 @@ class Hono<
       Env,
       executionCtx
     )
-  }
-
-  /**
-   * `.fire()` automatically adds a global fetch event listener.
-   * This can be useful for environments that adhere to the Service Worker API, such as non-ES module Cloudflare Workers.
-   * @deprecated
-   * Use `fire` from `hono/service-worker` instead.
-   * ```ts
-   * import { Hono } from 'hono'
-   * import { fire } from 'hono/service-worker'
-   *
-   * const app = new Hono()
-   * // ...
-   * fire(app)
-   * ```
-   * @see https://hono.dev/docs/api/hono#fire
-   * @see https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API
-   * @see https://developers.cloudflare.com/workers/reference/migrate-to-module-workers/
-   */
-  fire = (): void => {
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore
-    addEventListener('fetch', (event: FetchEventLike): void => {
-      event.respondWith(this.#dispatch(event.request, event, undefined, event.request.method))
-    })
   }
 }
 
