@@ -248,7 +248,9 @@ const applyProps = (
         refCleanupMap.get(container)?.()
         let cleanup
         if (typeof value === 'function') {
-          cleanup = value(container) || (() => value(null))
+          // Only a function is a cleanup: `ref={(el) => (current = el)}` returns the element
+          const returned = value(container)
+          cleanup = typeof returned === 'function' ? returned : () => value(null)
         } else if (value && 'current' in value) {
           value.current = container
           cleanup = () => (value.current = null)
