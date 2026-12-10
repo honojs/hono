@@ -128,6 +128,17 @@ describe('LinearRouter', () => {
     )
   })
 
+  describe('Lazy quantifier in a regex parameter', () => {
+    it.each([
+      ['/:x{[0-9]+?}', '/123', { x: '123' }],
+      ['/:x{[0-9]+?}/:y', '/123/abc', { x: '123', y: 'abc' }],
+    ])('Should match %s against %s', (route, path, params) => {
+      const router = new LinearRouter<string>()
+      router.add('GET', route, 'handler')
+      expect(router.match('GET', path)[0]).toEqual([['handler', params]])
+    })
+  })
+
   describe('Skip part', () => {
     const router = new LinearRouter<string>()
 
