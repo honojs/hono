@@ -75,12 +75,12 @@ export const methodOverride = (options: MethodOverrideOptions): MiddlewareHandle
     const app = options.app
     // Method override by form
     if (!(options.header || options.query)) {
-      const contentType = c.req.header('content-type')
+      const mediaType = c.req.header('content-type')?.split(';')[0].trim().toLowerCase()
       const methodFormName = options.form || DEFAULT_METHOD_FORM_NAME
       const clonedRequest = c.req.raw.clone()
       const newRequest = clonedRequest.clone()
       // Content-Type is `multipart/form-data`
-      if (contentType?.startsWith('multipart/form-data')) {
+      if (mediaType === 'multipart/form-data') {
         const form = await clonedRequest.formData()
         const method = form.get(methodFormName)
         if (method) {
@@ -101,7 +101,7 @@ export const methodOverride = (options: MethodOverrideOptions): MiddlewareHandle
         }
       }
       // Content-Type is `application/x-www-form-urlencoded`
-      if (contentType?.startsWith('application/x-www-form-urlencoded')) {
+      if (mediaType === 'application/x-www-form-urlencoded') {
         const params = await parseBody<Record<string, string>>(clonedRequest)
         const method = params[methodFormName]
         if (method) {
