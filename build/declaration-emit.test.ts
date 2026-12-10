@@ -7,32 +7,45 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const compiler = createRequire(import.meta.url).resolve('typescript/bin/tsc')
-const fixture = fileURLToPath(new URL('./fixtures/declaration-emit', import.meta.url))
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
+
+const compileFixture = (name: string) => {
+  // The fixture must live outside this package: inside it, tsc can always reach
+  // `dist/*` with a relative path, so it never sees the package as a consumer does.
+  const project = mkdtempSync(join(tmpdir(), `hono-${name}-`))
+  try {
+    cpSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), project, {
+      recursive: true,
+    })
+    mkdirSync(join(project, 'node_modules'))
+    symlinkSync(packageRoot, join(project, 'node_modules', 'hono'), 'dir')
+    writeFileSync(join(project, 'package.json'), '{ "type": "module" }\n')
+
+    return spawnSync(
+      process.execPath,
+      [compiler, '--project', project, '--outDir', join(project, 'out')],
+      { encoding: 'utf8' }
+    )
+  } finally {
+    rmSync(project, { recursive: true, force: true })
+  }
+}
 
 describe('published declarations', () => {
   it('let consumers emit declarations for types inferred from hono', { timeout: 30_000 }, () => {
-    // The fixture must live outside this package: inside it, tsc can always reach
-    // `dist/*` with a relative path and never reports TS2883.
-    const project = mkdtempSync(join(tmpdir(), 'hono-declaration-emit-'))
-    try {
-      cpSync(fixture, project, { recursive: true })
-      mkdirSync(join(project, 'node_modules'))
-      symlinkSync(packageRoot, join(project, 'node_modules', 'hono'), 'dir')
-      writeFileSync(join(project, 'package.json'), '{ "type": "module" }\n')
+    const result = compileFixture('declaration-emit')
+    // Without `export {}` in the bundled `.d.ts`, tsc fails with TS2883 here:
+    // internal aliases such as the return type of `c.json()` look exported from
+    // `hono/dist/...`, which is not reachable through the package exports.
+    expect(result.stdout + result.stderr).toBe('')
+    expect(result.status).toBe(0)
+  })
 
-      const result = spawnSync(
-        process.execPath,
-        [compiler, '--project', project, '--outDir', join(project, 'out')],
-        { encoding: 'utf8' }
-      )
-      // Without `export {}` in the bundled `.d.ts`, tsc fails with TS2883 here:
-      // internal aliases such as the return type of `c.json()` look exported from
-      // `hono/dist/...`, which is not reachable through the package exports.
-      expect(result.stdout + result.stderr).toBe('')
-      expect(result.status).toBe(0)
-    } finally {
-      rmSync(project, { recursive: true, force: true })
-    }
+  it('apply the module augmentation of middleware under NodeNext', { timeout: 30_000 }, () => {
+    const result = compileFixture('module-augmentation')
+    // Under NodeNext, `declare module '../..'` does not resolve in an ESM package,
+    // so `c.get('requestId')` and the others fail with TS2769.
+    expect(result.stdout + result.stderr).toBe('')
+    expect(result.status).toBe(0)
   })
 })

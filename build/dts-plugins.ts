@@ -168,3 +168,53 @@ export const keepBarrelImportsInDts: TsdownPluginOption = {
     }
   },
 }
+
+/**
+ * Write the relative specifier of `declare module` with its `.js` file, such as
+ * `'../../index.js'` for `'../..'`.
+ *
+ * Under `moduleResolution: NodeNext` a consumer's tsc cannot resolve `'../..'` in an ESM
+ * package, so the augmentation does not reach `hono`. The source keeps `'../..'` because Deno
+ * cannot resolve `'../../index.js'` in `src`, where there is no `.js` file.
+ */
+export const addExtensionToModuleAugmentationInDts: TsdownPluginOption = {
+  name: 'hono:add-extension-to-module-augmentation-in-dts',
+  async renderChunk(code, chunk) {
+    if (!chunk.fileName.endsWith('.d.ts') || !chunk.facadeModuleId) {
+      return
+    }
+    const source = resolveSource(chunk.facadeModuleId.replace(/\.d\.ts$/, ''))
+    if (!source) {
+      return
+    }
+
+    const sourceDir = dirname(source)
+    const ms = new RolldownMagicString(code, { filename: chunk.fileName })
+    let changed = false
+    for (const statement of (await parse(chunk.fileName, code)).program.body) {
+      if (
+        statement.type !== 'TSModuleDeclaration' ||
+        statement.id.type !== 'Literal' ||
+        !statement.id.value.startsWith('.') ||
+        /\.[cm]?js$/.test(statement.id.value)
+      ) {
+        continue
+      }
+      const target = resolveSource(resolve(sourceDir, statement.id.value))
+      if (!target) {
+        continue
+      }
+      let specifier = relative(sourceDir, target.replace(/\.tsx?$/, '.js'))
+        .split(sep)
+        .join('/')
+      if (!specifier.startsWith('.')) {
+        specifier = `./${specifier}`
+      }
+      ms.overwrite(statement.id.start + 1, statement.id.end - 1, specifier)
+      changed = true
+    }
+    if (changed) {
+      return ms.toString()
+    }
+  },
+}
