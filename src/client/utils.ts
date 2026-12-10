@@ -22,7 +22,9 @@ const networkPathRegExp = /^(?:[/\\][\t\n\r]*){2}/
 export const replaceUrlParam = (urlString: string, params: Record<string, string | undefined>) => {
   const isNetworkPath = networkPathRegExp.test(urlString)
   for (const [k, v] of Object.entries(params)) {
-    const reg = new RegExp('/:' + k + '(?:{[^/]+})?\\??(?=/|$)')
+    const reg = new RegExp(
+      '/:' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:{[^/]+})?\\??(?=/|$)'
+    )
     urlString = urlString.replace(reg, () => (v ? `/${v}` : ''))
   }
   return !isNetworkPath && networkPathRegExp.test(urlString)

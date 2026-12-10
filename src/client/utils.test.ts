@@ -67,6 +67,23 @@ describe('replaceUrlParams', () => {
     expect(replaceUrlParam('//api.example.com/:id', { id: '123' })).toBe('//api.example.com/123')
   })
 
+  it.each([
+    ['/:a(', 'a('],
+    ['/:a+', 'a+'],
+    ['/:a$', 'a$'],
+    ['/:a[0]', 'a[0]'],
+    ['/:a.b', 'a.b'],
+    ['/:user-id', 'user-id'],
+    ['/:user_id', 'user_id'],
+    ['/:a.b{[0-9]+}?', 'a.b'],
+  ])('Should replace a param of the URL %s named %s', (url, name) => {
+    expect(replaceUrlParam(url, { [name]: 'x' })).toBe('/x')
+  })
+
+  it('Should not treat a dot in a param name as a wildcard', () => {
+    expect(replaceUrlParam('/:axb', { 'a.b': 'x' })).toBe('/:axb')
+  })
+
   it('Should replace correctly', () => {
     const url = 'http://localhost/posts/:postId/comments/:commentId'
     const params = {
