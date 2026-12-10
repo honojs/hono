@@ -57,6 +57,28 @@ describe('Method Override Middleware', () => {
         })
         expect(res.status).toBe(404)
       })
+
+      it.each(['Multipart/Form-Data', 'MULTIPART/FORM-DATA'])(
+        'Should override POST to DELETE - with %s and a boundary in Content-Type',
+        async (mediaType) => {
+          const form = new FormData()
+          form.append('message', 'Hello')
+          form.append('_method', 'DELETE')
+          const formRequest = new Request('http://localhost', { method: 'POST', body: form })
+          const contentType = formRequest.headers.get('content-type') as string
+          const res = await app.request('/posts', {
+            body: await formRequest.arrayBuffer(),
+            headers: {
+              'Content-Type': contentType.replace('multipart/form-data', mediaType),
+            },
+            method: 'POST',
+          })
+          expect(res.status).toBe(200)
+          const data = await res.json()
+          expect(data.method).toBe('DELETE')
+          expect(data.message).toBe('Hello')
+        }
+      )
     })
 
     describe('application/x-www-form-urlencoded', () => {
@@ -111,6 +133,29 @@ describe('Method Override Middleware', () => {
         const data = await res.json()
         expect(data.method).toBe('DELETE')
         expect(data.message).toBe('Hello')
+      })
+
+      it.each([
+        'Application/X-WWW-Form-Urlencoded',
+        'APPLICATION/X-WWW-FORM-URLENCODED',
+        'Application/X-WWW-Form-Urlencoded; charset=UTF-8',
+        'APPLICATION/X-WWW-FORM-URLENCODED;charset=utf-8',
+      ])('Should override POST to DELETE - with %s in Content-Type', async (contentType) => {
+        const params = new URLSearchParams()
+        params.append('message', 'Hello')
+        params.append('_method', 'DELETE')
+        const res = await app.request('/posts', {
+          body: params,
+          headers: {
+            'Content-Type': contentType,
+          },
+          method: 'POST',
+        })
+        expect(res.status).toBe(200)
+        const data = await res.json()
+        expect(data.method).toBe('DELETE')
+        expect(data.message).toBe('Hello')
+        expect(data.contentType).toBe(contentType)
       })
 
       it('Should override POST to PATCH - not found', async () => {
