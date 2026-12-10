@@ -139,6 +139,24 @@ describe('LinearRouter', () => {
     })
   })
 
+  describe('Zero-length match of a regex parameter', () => {
+    it.each([
+      ['/:x{a?}', '/', { x: '' }],
+      ['/:x{a?}', '/a', { x: 'a' }],
+      ['/:x{b?}/foo', '//foo', { x: '' }],
+    ])('Should match %s against %s', (route, path, params) => {
+      const router = new LinearRouter<string>()
+      router.add('GET', route, 'handler')
+      expect(router.match('GET', path)[0]).toEqual([['handler', params]])
+    })
+
+    it('Should not match a plain parameter against an empty segment', () => {
+      const router = new LinearRouter<string>()
+      router.add('GET', '/:x', 'handler')
+      expect(router.match('GET', '/')[0]).toEqual([])
+    })
+  })
+
   describe('Skip part', () => {
     const router = new LinearRouter<string>()
 
