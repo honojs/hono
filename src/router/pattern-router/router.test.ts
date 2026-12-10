@@ -44,4 +44,11 @@ describe('A regex parameter that starts with ^', () => {
       )
     }
   )
+
+  it('Should accept a regex parameter that ends with $', () => {
+    const router = new PatternRouter<string>()
+    router.add('GET', '/:x{[0-9]+$}', 'handler')
+    const [res] = router.match('GET', '/123')
+    expect(res.length).toBe(1)
+  })
 })
