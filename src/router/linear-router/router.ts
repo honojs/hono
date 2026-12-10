@@ -117,7 +117,9 @@ export class LinearRouter<T> implements Router<T> {
                     ? `(?=${next})`
                     : hasStar
                       ? '(?=/|$)'
-                      : ''
+                      : next
+                        ? '(?=/)'
+                        : '$'
                 const pattern = `(?:${name.slice(openBracePos + 1, -1)})${lookahead}`
                 const restPath = path.slice(pos + 1)
                 const regexp = new RegExp(pattern, 'd')
