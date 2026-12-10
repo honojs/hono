@@ -2,7 +2,11 @@ import { RolldownMagicString } from 'rolldown'
 import { parse, Visitor } from 'rolldown/utils'
 import { defineConfig } from 'vite-plus'
 import type { TsdownPluginOption } from 'vite-plus/pack'
-import { appendExportEmptyToDts, keepBarrelImportsInDts } from './build/dts-plugins'
+import {
+  addExtensionToModuleAugmentationInDts,
+  appendExportEmptyToDts,
+  keepBarrelImportsInDts,
+} from './build/dts-plugins'
 
 const removeDtsPrivateFieldsPlugin: TsdownPluginOption = {
   name: 'hono:remove-dts-private-fields',
@@ -367,6 +371,7 @@ export default defineConfig({
       removeJsDocPlugin,
       removeDtsPrivateFieldsPlugin,
       keepBarrelImportsInDts,
+      addExtensionToModuleAugmentationInDts,
       appendExportEmptyToDts,
     ],
   },
