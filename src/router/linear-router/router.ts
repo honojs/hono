@@ -19,7 +19,7 @@ export class LinearRouter<T> implements Router<T> {
       path.includes(':') &&
       (!path.endsWith('/*') || starIndex !== path.length - 1)
     ) {
-      throw new UnsupportedPathError()
+      throw new UnsupportedPathError(path)
     }
     for (
       let i = 0, paths = checkOptionalParameter(path) || [path], len = paths.length;
@@ -31,7 +31,7 @@ export class LinearRouter<T> implements Router<T> {
         // Text that belongs to no part, such as `.json` in `/:id{[0-9]+}.json`, would be ignored in match().
         const target = p.endsWith('/*') ? p.slice(0, -2) : p
         if ((target.match(splitPathRe) || []).join('') !== target) {
-          throw new UnsupportedPathError()
+          throw new UnsupportedPathError(path)
         }
       }
       this.#routes.push([method, p, handler])
