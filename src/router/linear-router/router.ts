@@ -113,7 +113,7 @@ export class LinearRouter<T> implements Router<T> {
                 const openBracePos = name.indexOf('{')
                 const next = parts[j + 1]
                 const lookahead =
-                  next && next[1] !== ':' && next[1] !== '*'
+                  next && next !== '?' && next[1] !== ':' && next[1] !== '*'
                     ? `(?=${next})`
                     : hasStar
                       ? '(?=/|$)'
