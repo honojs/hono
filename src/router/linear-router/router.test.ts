@@ -152,3 +152,15 @@ describe('LinearRouter', () => {
     })
   })
 })
+
+describe('A literal suffix after a regex parameter', () => {
+  it.each(['/:id{[0-9]+}.json', '/files/:id{[0-9]+}.json/raw', '/:id{[0-9]+}.json/*'])(
+    'Should reject %s',
+    (route) => {
+      const router = new LinearRouter<string>()
+      expect(() => router.add('GET', route, 'handler')).toThrowError(UnsupportedPathError)
+      expect(router.match('GET', '/123')[0]).toEqual([])
+      expect(router.match('GET', '/123.json')[0]).toEqual([])
+    }
+  )
+})
