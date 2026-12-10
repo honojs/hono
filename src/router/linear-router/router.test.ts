@@ -42,6 +42,14 @@ describe('LinearRouter', () => {
     })
   })
 
+  describe('Optional regex parameter followed by a segment', () => {
+    it.each(['/123/x', '/x'])('Should not match %s and should not throw', (path) => {
+      const router = new LinearRouter<string>()
+      router.add('GET', '/:id{[0-9]+}?/x', 'handler')
+      expect(router.match('GET', path)[0]).toEqual([])
+    })
+  })
+
   describe('Trailing wildcard after parameters', () => {
     it.each([
       ['/:tenant/*', '/acme', { tenant: 'acme' }],
