@@ -3,6 +3,6 @@ export { NONCE, secureHeaders } from './secure-headers'
 import type { SecureHeadersVariables } from './secure-headers'
 export type { SecureHeadersVariables }
 
-declare module '../..' {
+declare module '../../index.js' {
   interface ContextVariableMap extends SecureHeadersVariables {}
 }
