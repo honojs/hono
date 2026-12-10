@@ -131,7 +131,7 @@ export class LinearRouter<T> implements Router<T> {
                     match = regexp.exec(restPath.slice(0, slashPos)) as RegExpMatchArrayWithIndices
                   }
                 }
-                if (!match || match.indices[0][0] !== 0 || match.indices[0][1] === 0) {
+                if (!match || match.indices[0][0] !== 0) {
                   continue ROUTES_LOOP
                 }
                 name = name.slice(0, openBracePos)
