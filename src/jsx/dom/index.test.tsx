@@ -658,6 +658,28 @@ describe('DOM', () => {
       expect(cleanup).toBeCalledTimes(1)
     })
 
+    it('ref function that returns a value other than a function', async () => {
+      let current: HTMLDivElement | null = null
+      const ref = vi.fn((element: HTMLDivElement | null) => (current = element))
+      const App = () => {
+        const [show, setShow] = useState(true)
+        return (
+          <>
+            {show && <div ref={ref} />}
+            <button onClick={() => setShow(false)}>remove</button>
+          </>
+        )
+      }
+      render(<App />, root)
+      expect(current).toBeInstanceOf(dom.window.HTMLDivElement)
+      root.querySelector('button')?.click()
+      await Promise.resolve()
+      expect(root.innerHTML).toBe('<button>remove</button>')
+      expect(ref).toBeCalledTimes(2)
+      expect(ref).toHaveBeenLastCalledWith(null)
+      expect(current).toBe(null)
+    })
+
     it('ref cleanup on ref prop change', async () => {
       const cleanup1 = vi.fn()
       const ref1 = vi.fn().mockReturnValue(cleanup1)
