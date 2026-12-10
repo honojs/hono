@@ -24,5 +24,12 @@ describe('Pattern', () => {
         router.add('GET', '/:id/:id', 'foo')
       }).toThrowError(UnsupportedPathError)
     })
+
+    it('Should have the route as the error message', () => {
+      const router = new PatternRouter<string>()
+      expect(() => router.add('GET', '/:id/:id', 'foo')).toThrowError(
+        new UnsupportedPathError('/:id/:id')
+      )
+    })
   })
 })

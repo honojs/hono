@@ -10,6 +10,7 @@ export class PatternRouter<T> implements Router<T> {
   #routes: Route<T>[] = []
 
   add(method: string, path: string, handler: T) {
+    const routePath = path
     const suffix = path.endsWith('/*')
       ? '(?:$|/)'
       : path.endsWith('*')
@@ -44,7 +45,7 @@ export class PatternRouter<T> implements Router<T> {
     try {
       this.#routes.push([new RegExp(`^${parts.join('')}${suffix}`), method, handler])
     } catch {
-      throw new UnsupportedPathError()
+      throw new UnsupportedPathError(routePath)
     }
   }
 

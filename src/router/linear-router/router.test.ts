@@ -182,3 +182,10 @@ describe('A literal suffix after a regex parameter', () => {
     }
   )
 })
+
+describe('UnsupportedPathError message', () => {
+  it.each(['/:tenant*', '/:id{[0-9]+}.json'])('Should be the route %s', (route) => {
+    const router = new LinearRouter<string>()
+    expect(() => router.add('GET', route, 'handler')).toThrowError(new UnsupportedPathError(route))
+  })
+})
