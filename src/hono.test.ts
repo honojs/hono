@@ -3665,3 +3665,13 @@ describe('Param pattern that matches an empty string', () => {
     expect(res.status).toBe(404)
   })
 })
+
+describe('A regex parameter that starts with ^', () => {
+  it('Should match with the default router', async () => {
+    const app = new Hono()
+    app.get('/:x{^[0-9]+$}', (c) => c.text(c.req.param('x')))
+    const res = await app.request('/123')
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('123')
+  })
+})

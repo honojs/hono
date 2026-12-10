@@ -33,3 +33,15 @@ describe('Pattern', () => {
     })
   })
 })
+
+describe('A regex parameter that starts with ^', () => {
+  it.each(['/:x{^[0-9]+$}', '/:x{^[0-9]+}', '/u/:x{^[0-9]+}/y'])(
+    'Should throw UnsupportedPathError for %s',
+    (route) => {
+      const router = new PatternRouter<string>()
+      expect(() => router.add('GET', route, 'handler')).toThrowError(
+        new UnsupportedPathError(route)
+      )
+    }
+  )
+})
