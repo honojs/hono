@@ -32,6 +32,9 @@ export class PatternRouter<T> implements Router<T> {
     const parts = (path.match(/\/?(:\w+(?:{(?:(?:{[\d,]+})|[^}])+})?)|\/?[^\/\?]+/g) || []).map(
       (part) => {
         const match = part.match(/^\/:([^{]+)(?:{(.*)})?/)
+        if (match?.[2]?.startsWith('^')) {
+          throw new UnsupportedPathError(routePath)
+        }
         return match
           ? `/(?<${match[1]}>${match[2] || '[^/]+'})`
           : part === '/*'
