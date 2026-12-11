@@ -342,3 +342,15 @@ describe('A regex parameter that starts with ^', () => {
     expect(res.length).toBe(1)
   })
 })
+
+describe('A regex parameter that has a named group', () => {
+  it.each(['/:x{(?<n>[0-9]+)}', '/u/:x{(?<n>a|b)}/y'])(
+    'Should throw UnsupportedPathError for %s',
+    (route) => {
+      const router = new RegExpRouter<string>()
+      expect(() => router.add('GET', route, 'handler')).toThrowError(
+        new UnsupportedPathError(route)
+      )
+    }
+  )
+})

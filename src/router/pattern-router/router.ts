@@ -32,7 +32,10 @@ export class PatternRouter<T> implements Router<T> {
     const parts = (path.match(/\/?(:\w+(?:{(?:(?:{[\d,]+})|[^}])+})?)|\/?[^\/\?]+/g) || []).map(
       (part) => {
         const match = part.match(/^\/:([^{]+)(?:{(.*)})?/)
-        if (match?.[2]?.startsWith('^')) {
+        if (
+          match?.[2] &&
+          (match[2].startsWith('^') || /^(?:\\.|[^\\])*?(?:\\[1-9k]|\(\?<[^=!])/.test(match[2]))
+        ) {
           throw new UnsupportedPathError(routePath)
         }
         return match

@@ -90,7 +90,7 @@ export class Node {
             // an empty capture is indistinguishable from the handler marker `$()` at match time
             throw PATH_ERROR
           }
-          regexpStr = regexpStr.replace(/^\((?!\?:)(?=[^)]+\)$)/, '(?:') // (a|b) => (?:a|b)
+          regexpStr = regexpStr.replace(/^\((?!\?)(?=[^)]+\)$)/, '(?:') // (a|b) => (?:a|b)
           if (/\((?!\?:)/.test(regexpStr)) {
             // prefix(?:a|b) is allowed, but prefix(a|b) is not
             throw PATH_ERROR
