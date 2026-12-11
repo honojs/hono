@@ -5,27 +5,6 @@ type Route<T> = [RegExp, string, T] // [pattern, method, handler]
 
 const emptyParams = Object.create(null)
 
-const hasGroupReference = (regexpStr: string): boolean => {
-  let inClass = false
-  for (let i = 0; i < regexpStr.length; i++) {
-    const c = regexpStr[i]
-    if (c === '\\') {
-      const next = regexpStr[i + 1]
-      if (!inClass && ((next >= '1' && next <= '9') || regexpStr.startsWith('k<', i + 1))) {
-        return true
-      }
-      i++
-    } else if (inClass) {
-      inClass = c !== ']'
-    } else if (c === '[') {
-      inClass = true
-    } else if (regexpStr.startsWith('(?<', i) && !/[=!]/.test(regexpStr[i + 3])) {
-      return true
-    }
-  }
-  return false
-}
-
 export class PatternRouter<T> implements Router<T> {
   name: string = 'PatternRouter'
   #routes: Route<T>[] = []
@@ -53,7 +32,10 @@ export class PatternRouter<T> implements Router<T> {
     const parts = (path.match(/\/?(:\w+(?:{(?:(?:{[\d,]+})|[^}])+})?)|\/?[^\/\?]+/g) || []).map(
       (part) => {
         const match = part.match(/^\/:([^{]+)(?:{(.*)})?/)
-        if (match?.[2] && (match[2].startsWith('^') || hasGroupReference(match[2]))) {
+        if (
+          match?.[2] &&
+          (match[2].startsWith('^') || /^(?:\\.|[^\\])*?(?:\\[1-9k]|\(\?<[^=!])/.test(match[2]))
+        ) {
           throw new UnsupportedPathError(routePath)
         }
         return match

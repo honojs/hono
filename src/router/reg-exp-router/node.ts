@@ -13,22 +13,6 @@ export interface Context {
 }
 
 const regExpMetaChars = new Set('.\\+*[^]$()')
-const hasNamedGroup = (regexpStr: string): boolean => {
-  let inClass = false
-  for (let i = 0; i < regexpStr.length; i++) {
-    const c = regexpStr[i]
-    if (c === '\\') {
-      i++
-    } else if (inClass) {
-      inClass = c !== ']'
-    } else if (c === '[') {
-      inClass = true
-    } else if (regexpStr.startsWith('(?<', i) && !/[=!]/.test(regexpStr[i + 3])) {
-      return true
-    }
-  }
-  return false
-}
 
 /**
  * Sort order:
@@ -99,14 +83,14 @@ export class Node {
         const name = pattern[1]
         let regexpStr = pattern[2] || LABEL_REG_EXP_STR
         if (name && pattern[2]) {
-          if (regexpStr.startsWith('^') || hasNamedGroup(regexpStr)) {
+          if (regexpStr.startsWith('^')) {
             throw PATH_ERROR
           }
           if (new RegExp(regexpStr).test('')) {
             // an empty capture is indistinguishable from the handler marker `$()` at match time
             throw PATH_ERROR
           }
-          regexpStr = regexpStr.replace(/^\((?!\?:)(?=[^)]+\)$)/, '(?:') // (a|b) => (?:a|b)
+          regexpStr = regexpStr.replace(/^\((?!\?)(?=[^)]+\)$)/, '(?:') // (a|b) => (?:a|b)
           if (/\((?!\?:)/.test(regexpStr)) {
             // prefix(?:a|b) is allowed, but prefix(a|b) is not
             throw PATH_ERROR

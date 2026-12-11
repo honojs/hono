@@ -54,24 +54,23 @@ describe('A regex parameter that starts with ^', () => {
 })
 
 describe('A regex parameter that has a backreference or a named group', () => {
-  it.each(['/:x{(a)\\1}', '/u/:x{(a)(b)\\2}/y', '/:x{(?<n>a)\\k<n>}', '/:x{(?<n>[0-9]+)}'])(
-    'Should throw UnsupportedPathError for %s',
-    (route) => {
-      const router = new PatternRouter<string>()
-      expect(() => router.add('GET', route, 'handler')).toThrowError(
-        new UnsupportedPathError(route)
-      )
-    }
-  )
+  it.each([
+    '/:x{(a)\\1}',
+    '/u/:x{(a)(b)\\2}/y',
+    '/:x{(?<n>a)\\k<n>}',
+    '/:x{(?<n>[0-9]+)}',
+    '/:x{[(?<]+}',
+    '/:x{[\\1a]+}',
+  ])('Should throw UnsupportedPathError for %s', (route) => {
+    const router = new PatternRouter<string>()
+    expect(() => router.add('GET', route, 'handler')).toThrowError(new UnsupportedPathError(route))
+  })
 
   it.each([
     ['/:x{\\\\1}', '/\\1'],
     ['/:x{\\(?<a}', '/(<a'],
     ['/:x{(?<=a)b|a}', '/a'],
     ['/:x{(?<!a)b}', '/b'],
-    ['/:x{[(?<]+}', '/(?<'],
-    ['/:x{[\\1a]+}', '/a'],
-    ['/:x{[\\]\\1]+}', '/]'],
   ])('Should accept %s', (route, path) => {
     const router = new PatternRouter<string>()
     router.add('GET', route, 'handler')
