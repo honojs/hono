@@ -3675,3 +3675,13 @@ describe('A regex parameter that starts with ^', () => {
     expect(await res.text()).toBe('123')
   })
 })
+
+describe('A regex parameter that has a named group', () => {
+  it('Should match with the default router', async () => {
+    const app = new Hono()
+    app.get('/:x{(?<n>[0-9]+)}', (c) => c.text(c.req.param('x')))
+    const res = await app.request('/123')
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('123')
+  })
+})
