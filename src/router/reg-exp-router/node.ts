@@ -13,8 +13,22 @@ export interface Context {
 }
 
 const regExpMetaChars = new Set('.\\+*[^]$()')
-const hasNamedGroup = (regexpStr: string): boolean =>
-  /\(\?<(?![=!])/.test(regexpStr.replace(/\[(?:\\.|[^\]\\])*\]|\\./g, ''))
+const hasNamedGroup = (regexpStr: string): boolean => {
+  let inClass = false
+  for (let i = 0; i < regexpStr.length; i++) {
+    const c = regexpStr[i]
+    if (c === '\\') {
+      i++
+    } else if (inClass) {
+      inClass = c !== ']'
+    } else if (c === '[') {
+      inClass = true
+    } else if (regexpStr.startsWith('(?<', i) && !/[=!]/.test(regexpStr[i + 3])) {
+      return true
+    }
+  }
+  return false
+}
 
 /**
  * Sort order:

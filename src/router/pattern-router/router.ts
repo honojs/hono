@@ -5,8 +5,26 @@ type Route<T> = [RegExp, string, T] // [pattern, method, handler]
 
 const emptyParams = Object.create(null)
 
-const hasGroupReference = (regexpStr: string): boolean =>
-  /\\[1-9]|\\k<|\(\?<(?![=!])/.test(regexpStr.replace(/\[(?:\\.|[^\]\\])*\]|\\[^1-9k]/g, ''))
+const hasGroupReference = (regexpStr: string): boolean => {
+  let inClass = false
+  for (let i = 0; i < regexpStr.length; i++) {
+    const c = regexpStr[i]
+    if (c === '\\') {
+      const next = regexpStr[i + 1]
+      if (!inClass && ((next >= '1' && next <= '9') || regexpStr.startsWith('k<', i + 1))) {
+        return true
+      }
+      i++
+    } else if (inClass) {
+      inClass = c !== ']'
+    } else if (c === '[') {
+      inClass = true
+    } else if (regexpStr.startsWith('(?<', i) && !/[=!]/.test(regexpStr[i + 3])) {
+      return true
+    }
+  }
+  return false
+}
 
 export class PatternRouter<T> implements Router<T> {
   name: string = 'PatternRouter'
