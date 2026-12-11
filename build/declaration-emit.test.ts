@@ -48,4 +48,10 @@ describe('published declarations', () => {
     expect(result.stdout + result.stderr).toBe('')
     expect(result.status).toBe(0)
   })
+
+  it('apply the module augmentation of hono/jwk without hono/jwt', { timeout: 30_000 }, () => {
+    const result = compileFixture('jwk-augmentation')
+    expect(result.stdout + result.stderr).toBe('')
+    expect(result.status).toBe(0)
+  })
 })
