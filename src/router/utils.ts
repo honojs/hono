@@ -2,6 +2,8 @@ import { UnsupportedPathError } from '../router'
 
 export const createNullObject = () => Object.create(null)
 
+export const hasProtoParam = (path: string): boolean => /\/:__proto__(?=$|[/{?])/.test(path)
+
 export const checkOptionalParameter = (path: string): string[] | null => {
   /*
     If path is `/api/animals/:type?` it will return:

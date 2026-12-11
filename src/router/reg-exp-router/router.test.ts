@@ -342,3 +342,15 @@ describe('A regex parameter that starts with ^', () => {
     expect(res.length).toBe(1)
   })
 })
+
+describe('A parameter named __proto__', () => {
+  test.each(['/:__proto__', '/:a/:__proto__', '/:__proto__{[0-9]+}', '/a/:__proto__?'])(
+    'Should throw UnsupportedPathError for %s',
+    (route) => {
+      const router = new RegExpRouter<string>()
+      expect(() => router.add('GET', route, 'handler')).toThrowError(
+        new UnsupportedPathError(route)
+      )
+    }
+  )
+})

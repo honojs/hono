@@ -4,7 +4,7 @@ import {
   METHOD_NAME_ALL,
   UnsupportedPathError,
 } from '../../router'
-import { checkOptionalParameter, createNullObject } from '../utils'
+import { checkOptionalParameter, createNullObject, hasProtoParam } from '../utils'
 import type { HandlerData, StaticMap, Matcher, MatcherMap } from './matcher'
 import { match, emptyParam } from './matcher'
 import {
@@ -60,6 +60,9 @@ export class RegExpRouter<T> implements Router<T> {
     const handlers = this.#handlers
     if (!handlers) {
       throw new Error(MESSAGE_MATCHER_IS_ALREADY_BUILT)
+    }
+    if (hasProtoParam(path)) {
+      throw new UnsupportedPathError(path)
     }
 
     const tries = this.#tries!

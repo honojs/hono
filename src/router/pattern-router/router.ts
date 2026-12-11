@@ -1,5 +1,6 @@
 import type { Params, Result, Router } from '../../router'
 import { METHOD_NAME_ALL, UnsupportedPathError } from '../../router'
+import { hasProtoParam } from '../utils'
 
 type Route<T> = [RegExp, string, T] // [pattern, method, handler]
 
@@ -10,6 +11,9 @@ export class PatternRouter<T> implements Router<T> {
   #routes: Route<T>[] = []
 
   add(method: string, path: string, handler: T) {
+    if (hasProtoParam(path)) {
+      throw new UnsupportedPathError(path)
+    }
     const routePath = path
     const suffix = path.endsWith('/*')
       ? '(?:$|/)'

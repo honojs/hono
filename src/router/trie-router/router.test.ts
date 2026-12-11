@@ -1,3 +1,4 @@
+import { UnsupportedPathError } from '../../router'
 import { runTest } from '../common.case.test'
 import { TrieRouter } from './router'
 
@@ -39,6 +40,18 @@ describe('TrieRouter - method names from Object.prototype', () => {
       expect(router.match(method, '/users/me')).toEqual([[]])
       expect(Object.hasOwn(Object.prototype, 'params')).toBe(false)
       expect(router.match('GET', '/users/me')[0].map(([h]) => h)).toEqual(['me', 'id'])
+    }
+  )
+})
+
+describe('A parameter named __proto__', () => {
+  test.each(['/:__proto__', '/:a/:__proto__', '/:__proto__{[0-9]+}', '/a/:__proto__?'])(
+    'Should throw UnsupportedPathError for %s',
+    (route) => {
+      const router = new TrieRouter<string>()
+      expect(() => router.add('GET', route, 'handler')).toThrowError(
+        new UnsupportedPathError(route)
+      )
     }
   )
 })

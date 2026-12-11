@@ -3675,3 +3675,13 @@ describe('A regex parameter that starts with ^', () => {
     expect(await res.text()).toBe('123')
   })
 })
+
+describe('A parameter named __proto__', () => {
+  it('Should not reach the handler', async () => {
+    const app = new Hono()
+    const handler = vi.fn((c: Context) => c.json(c.req.param()))
+    app.get('/:__proto__', handler)
+    await expect(async () => app.request('/x')).rejects.toThrowError()
+    expect(handler).not.toHaveBeenCalled()
+  })
+})
