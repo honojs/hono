@@ -21,6 +21,10 @@ describe('PreparedRegExpRouter', async () => {
           'This route can not be added with `:label` to PreparedRegExpRouter. This is ambiguous',
         tests: ['Including slashes > GET /js/main.js'],
       },
+      {
+        reason: 'The test router adds the routes at the first match(), not at add()',
+        tests: ['A parameter named __proto__'],
+      },
     ],
     newRouter: <T>() => {
       let router: PreparedRegExpRouter<T>
