@@ -324,6 +324,19 @@ describe('RegExpRouter', () => {
   })
 })
 
+describe('A parameter named __proto__', () => {
+  test.each([
+    '/:__proto__',
+    '/:a/:__proto__',
+    '/:__proto__{[0-9]+}',
+    '/a/:__proto__?',
+    '/:__proto__.json',
+  ])('Should throw UnsupportedPathError for %s', (route) => {
+    const router = new RegExpRouter<string>()
+    expect(() => router.add('GET', route, 'handler')).toThrowError(new UnsupportedPathError(route))
+  })
+})
+
 describe('A regex parameter that starts with ^', () => {
   it.each(['/:x{^[0-9]+$}', '/:x{^[0-9]+}', '/u/:x{^[0-9]+}/y'])(
     'Should throw UnsupportedPathError for %s',
@@ -340,19 +353,6 @@ describe('A regex parameter that starts with ^', () => {
     router.add('GET', '/:x{[0-9]+$}', 'handler')
     const [res] = router.match('GET', '/123')
     expect(res.length).toBe(1)
-  })
-})
-
-describe('A parameter named __proto__', () => {
-  test.each([
-    '/:__proto__',
-    '/:a/:__proto__',
-    '/:__proto__{[0-9]+}',
-    '/a/:__proto__?',
-    '/:__proto__.json',
-  ])('Should throw UnsupportedPathError for %s', (route) => {
-    const router = new RegExpRouter<string>()
-    expect(() => router.add('GET', route, 'handler')).toThrowError(new UnsupportedPathError(route))
   })
 })
 
