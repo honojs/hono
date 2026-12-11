@@ -2,6 +2,8 @@ import { UnsupportedPathError } from '../router'
 
 export const createNullObject = () => Object.create(null)
 
+// A params object without a prototype would allow this name, but TrieRouter
+// builds that object for every request, so it would get slower. We reject it.
 export const hasProtoParam = (path: string): boolean => /\/:__proto__(?!\w)/.test(path)
 
 export const checkOptionalParameter = (path: string): string[] | null => {
