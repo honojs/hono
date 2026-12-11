@@ -5,6 +5,12 @@ import { SmartRouter } from './router'
 
 describe('SmartRouter', () => {
   runTest({
+    skip: [
+      {
+        reason: 'SmartRouter throws UnsupportedPathError at match(), not at add()',
+        tests: ['A parameter named __proto__'],
+      },
+    ],
     newRouter: () =>
       new SmartRouter({
         routers: [new RegExpRouter(), new TrieRouter()],

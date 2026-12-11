@@ -3666,6 +3666,16 @@ describe('Param pattern that matches an empty string', () => {
   })
 })
 
+describe('A parameter named __proto__', () => {
+  it('Should not reach the handler', async () => {
+    const app = new Hono()
+    const handler = vi.fn((c: Context) => c.json(c.req.param()))
+    app.get('/:__proto__', handler)
+    await expect(async () => app.request('/x')).rejects.toThrowError()
+    expect(handler).not.toHaveBeenCalled()
+  })
+})
+
 describe('A regex parameter that starts with ^', () => {
   it('Should match with the default router', async () => {
     const app = new Hono()

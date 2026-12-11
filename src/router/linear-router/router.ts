@@ -1,6 +1,6 @@
 import type { Params, Result, Router } from '../../router'
 import { METHOD_NAME_ALL, UnsupportedPathError } from '../../router'
-import { checkOptionalParameter } from '../utils'
+import { checkOptionalParameter, hasProtoParam } from '../utils'
 
 type RegExpMatchArrayWithIndices = RegExpMatchArray & { indices: [number, number][] }
 
@@ -13,6 +13,9 @@ export class LinearRouter<T> implements Router<T> {
   #routes: [string, string, T][] = []
 
   add(method: string, path: string, handler: T) {
+    if (hasProtoParam(path)) {
+      throw new UnsupportedPathError(path)
+    }
     const starIndex = path.indexOf('*')
     if (
       starIndex !== -1 &&
