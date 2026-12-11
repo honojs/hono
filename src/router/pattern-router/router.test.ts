@@ -69,6 +69,9 @@ describe('A regex parameter that has a backreference or a named group', () => {
     ['/:x{\\(?<a}', '/(<a'],
     ['/:x{(?<=a)b|a}', '/a'],
     ['/:x{(?<!a)b}', '/b'],
+    ['/:x{[(?<]+}', '/(?<'],
+    ['/:x{[\\1a]+}', '/a'],
+    ['/:x{[\\]\\1]+}', '/]'],
   ])('Should accept %s', (route, path) => {
     const router = new PatternRouter<string>()
     router.add('GET', route, 'handler')

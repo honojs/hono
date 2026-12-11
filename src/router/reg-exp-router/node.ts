@@ -13,7 +13,8 @@ export interface Context {
 }
 
 const regExpMetaChars = new Set('.\\+*[^]$()')
-const hasNamedGroup = /(?:^|[^\\])(?:\\\\)*\(\?<(?![=!])/
+const hasNamedGroup = (regexpStr: string): boolean =>
+  /\(\?<(?![=!])/.test(regexpStr.replace(/\[(?:\\.|[^\]\\])*\]|\\./g, ''))
 
 /**
  * Sort order:
@@ -84,7 +85,7 @@ export class Node {
         const name = pattern[1]
         let regexpStr = pattern[2] || LABEL_REG_EXP_STR
         if (name && pattern[2]) {
-          if (regexpStr.startsWith('^') || hasNamedGroup.test(regexpStr)) {
+          if (regexpStr.startsWith('^') || hasNamedGroup(regexpStr)) {
             throw PATH_ERROR
           }
           if (new RegExp(regexpStr).test('')) {

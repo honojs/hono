@@ -5,7 +5,8 @@ type Route<T> = [RegExp, string, T] // [pattern, method, handler]
 
 const emptyParams = Object.create(null)
 
-const hasGroupReference = /(?:^|[^\\])(?:\\\\)*(?:\\[1-9]|\\k<|\(\?<(?![=!]))/
+const hasGroupReference = (regexpStr: string): boolean =>
+  /\\[1-9]|\\k<|\(\?<(?![=!])/.test(regexpStr.replace(/\[(?:\\.|[^\]\\])*\]|\\[^1-9k]/g, ''))
 
 export class PatternRouter<T> implements Router<T> {
   name: string = 'PatternRouter'
@@ -34,7 +35,7 @@ export class PatternRouter<T> implements Router<T> {
     const parts = (path.match(/\/?(:\w+(?:{(?:(?:{[\d,]+})|[^}])+})?)|\/?[^\/\?]+/g) || []).map(
       (part) => {
         const match = part.match(/^\/:([^{]+)(?:{(.*)})?/)
-        if (match?.[2] && (match[2].startsWith('^') || hasGroupReference.test(match[2]))) {
+        if (match?.[2] && (match[2].startsWith('^') || hasGroupReference(match[2]))) {
           throw new UnsupportedPathError(routePath)
         }
         return match
