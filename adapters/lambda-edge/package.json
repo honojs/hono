@@ -1,6 +1,6 @@
 {
   "name": "@hono/lambda-edge",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Lambda@Edge adapter for Hono",
   "type": "module",
   "types": "./dist/index.d.ts",
