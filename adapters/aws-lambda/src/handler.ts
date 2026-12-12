@@ -670,7 +670,11 @@ const isLatticeEventV2 = (event: LambdaEvent): event is LatticeProxyEventV2 => {
  * @returns True if the content type is binary, false otherwise.
  */
 export const defaultIsContentTypeBinary = (contentType: string): boolean => {
-  if (/^application\/vnd\.(?:apple\.installer|mozilla\.xul)\+xml\s*(?:;|$)/i.test(contentType)) {
+  if (
+    /^application\/vnd\.(?:apple\.installer|mozilla\.xul)\+xml\s*(?:;|$)|;\s*charset=(?!"?utf-?8"?\s*(?:;|$))/i.test(
+      contentType
+    )
+  ) {
     return true
   }
 

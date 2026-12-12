@@ -236,7 +236,11 @@ export const createBody = (
 }
 
 export const isContentTypeBinary = (contentType: string): boolean => {
-  if (/^application\/vnd\.(?:apple\.installer|mozilla\.xul)\+xml\s*(?:;|$)/i.test(contentType)) {
+  if (
+    /^application\/vnd\.(?:apple\.installer|mozilla\.xul)\+xml\s*(?:;|$)|;\s*charset=(?!"?utf-?8"?\s*(?:;|$))/i.test(
+      contentType
+    )
+  ) {
     return true
   }
 
