@@ -38,7 +38,7 @@ jobs:
       - run: npm install -g npm@11.17.0
       - run: pnpm run build
       - name: Publish to npm
-        run: npm stage publish --provenance --access public --tag v4
+        run: npm stage publish --provenance --access public --tag latest-4
 
   jsr:
     name: publish-to-jsr
