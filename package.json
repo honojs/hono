@@ -31,7 +31,7 @@
     "watch": "pnpm run remove-dist && vp pack --watch && pnpm run copy:package.cjs.json",
     "coverage": "vp test --run --coverage",
     "prerelease": "pnpm run test:deno && pnpm run build",
-    "release": "np --no-publish",
+    "release": "np --no-publish --branch v4",
     "remove-dist": "rm -rf dist",
     "build:adapters": "pnpm -r --filter \"./adapters/*\" run build",
     "test:adapters": "pnpm -r --filter \"./adapters/*\" run test",
