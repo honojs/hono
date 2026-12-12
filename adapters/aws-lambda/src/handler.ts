@@ -127,10 +127,14 @@ const getRequestContext = (
 async function* readWebStream(
   reader: ReadableStreamDefaultReader<Uint8Array>
 ): AsyncGenerator<Uint8Array> {
-  let readResult = await reader.read()
-  while (!readResult.done) {
-    yield readResult.value
-    readResult = await reader.read()
+  try {
+    let readResult = await reader.read()
+    while (!readResult.done) {
+      yield readResult.value
+      readResult = await reader.read()
+    }
+  } finally {
+    await reader.cancel()
   }
 }
 
