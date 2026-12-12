@@ -1,5 +1,6 @@
 import { Writable } from 'node:stream'
 import { Hono } from 'hono'
+import { streamText } from 'hono/streaming'
 import { streamHandle } from '../src/handler'
 import type { LambdaContext } from '../src/types'
 
@@ -102,6 +103,35 @@ describe('streamHandle backpressure', () => {
       'Error processing request:',
       expect.objectContaining({ message: 'body failed' })
     )
+    consoleError.mockRestore()
+  })
+
+  it('should cancel the body when the destination fails', async () => {
+    let aborted = false
+    const app = new Hono()
+    app.get('/', (c) =>
+      streamText(c, async (stream) => {
+        stream.onAbort(() => {
+          aborted = true
+        })
+        while (!stream.aborted) {
+          await stream.write('x')
+          await stream.sleep(1)
+        }
+      })
+    )
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const responseStream = new Writable({
+      write(_buffer, _encoding, callback) {
+        callback(new Error('destination closed'))
+      },
+    })
+
+    const handler = streamHandle(app) as unknown as StreamingHandler
+    await handler(event, responseStream, {} as LambdaContext)
+
+    expect(aborted).toBe(true)
     consoleError.mockRestore()
   })
 })
