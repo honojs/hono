@@ -30,6 +30,12 @@ describe('isContentTypeBinary', () => {
     ['APPLICATION/VND.APPLE.INSTALLER+XML', true],
     ['APPLICATION/JSON', false],
     ['TEXT/PLAIN', false],
+    ['text/plain; charset=shift_jis', true],
+    ['text/html; charset="Shift_JIS"', true],
+    ['application/json; charset=iso-8859-1', true],
+    ['text/plain;charset=utf8', false],
+    ['text/plain; charset="utf-8"', false],
+    ['text/plain; x-charset=shift_jis', false],
   ])('Should determine whether %s it is binary', (mimeType: string, expected: boolean) => {
     expect(isContentTypeBinary(mimeType)).toBe(expected)
   })
