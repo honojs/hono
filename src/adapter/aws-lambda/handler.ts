@@ -304,6 +304,8 @@ export const handle = <E extends Env = Env, S extends Schema = {}, BasePath exte
 /**
  * @deprecated `hono/aws-lambda` will be removed in v5. Install `@hono/aws-lambda` and import from there instead.
  */
+const VALID_HOST_REG_EXP = /^(?:[\w.-]+|\[[0-9a-f:.]+\])(?::\d+)?$/i
+
 export abstract class EventProcessor<E extends LambdaEvent> {
   protected abstract getPath(event: E): string
 
@@ -347,6 +349,9 @@ export abstract class EventProcessor<E extends LambdaEvent> {
   createRequest(event: E): Request {
     const queryString = this.getQueryString(event)
     const domainName = this.getDomainName(event)
+    if (domainName !== undefined && !VALID_HOST_REG_EXP.test(domainName)) {
+      throw new TypeError('Invalid host')
+    }
     const path = this.getPath(event)
     const urlPath = `https://${domainName}${path}`
     const url = queryString ? `${urlPath}?${queryString}` : urlPath

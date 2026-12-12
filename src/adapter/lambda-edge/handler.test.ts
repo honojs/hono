@@ -484,3 +484,51 @@ describe('handle with a malformed event', () => {
     })
   })
 })
+
+describe('handle with a host that is not a host', () => {
+  const app = new Hono()
+  app.get('/public', (c) => c.text(`public ${c.req.url}`))
+  app.get('/admin', (c) => c.text('admin'))
+  const handler = handle(app)
+
+  const edgeEvent = (host: string): CloudFrontEdgeEvent =>
+    ({
+      Records: [
+        {
+          cf: {
+            config: {
+              distributionDomainName: 'd111111abcdef8.cloudfront.net',
+              distributionId: 'EDFDVBD6EXAMPLE',
+              eventType: 'viewer-request',
+              requestId: 'id',
+            },
+            request: {
+              clientIp: '1.2.3.4',
+              headers: { host: [{ key: 'Host', value: host }] },
+              method: 'GET',
+              querystring: '',
+              uri: '/public',
+            },
+          },
+        },
+      ],
+    }) as unknown as CloudFrontEdgeEvent
+
+  it.each(['example.com', 'example.com:8443', '[::1]:3000'])(
+    'Should accept the host %s',
+    async (host) => {
+      const res = (await handler(edgeEvent(host))) as { status: string; body?: string }
+      expect(res.status).toBe('200')
+      expect(res.body).toBe(`public https://${host}/public`)
+    }
+  )
+
+  it.each(['x/admin#', 'x/admin?', 'a@b', 'x\\admin', 'x y'])(
+    'Should answer 400 for the host %j',
+    async (host) => {
+      const res = (await handler(edgeEvent(host))) as { status: string; body?: string }
+      expect(res.status).toBe('400')
+      expect(res.body).toBe('Invalid request')
+    }
+  )
+})

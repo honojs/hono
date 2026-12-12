@@ -143,6 +143,10 @@ export const handle = (
     let callbackError: Error | null = null
     let callbackResult: CloudFrontResult | CloudFrontRequest | undefined
     const cf = getCloudFrontRecord(event)
+    const host = getHost(cf)
+    if (host !== undefined && !VALID_HOST_REG_EXP.test(host)) {
+      return createResult(new Response('Invalid request', { status: 400 }))
+    }
     const res = await app.fetch(createRequest(cf), {
       event,
       context,
@@ -204,10 +208,15 @@ const getCloudFrontRecord = (event: CloudFrontEdgeEvent): CloudFrontEvent['cf'] 
   return cf
 }
 
+const VALID_HOST_REG_EXP = /^(?:[\w.-]+|\[[0-9a-f:.]+\])(?::\d+)?$/i
+
+const getHost = (cf: CloudFrontEvent['cf']): string | undefined =>
+  cf.request.headers?.host?.[0]?.value || cf.config?.distributionDomainName
+
 const createRequest = (cf: CloudFrontEvent['cf']): Request => {
   const request = cf.request
   const queryString = request.querystring
-  const host = request.headers?.host?.[0]?.value || cf.config?.distributionDomainName
+  const host = getHost(cf)
   const urlPath = `https://${host}${request.uri}`
   const url = queryString ? `${urlPath}?${queryString}` : urlPath
 
