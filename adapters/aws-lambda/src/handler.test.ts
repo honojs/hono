@@ -709,3 +709,44 @@ describe('V2 request context authorizer', () => {
     expectTypeOf<null>().toMatchTypeOf<NonNullable<typeof authorizer.jwt>['scopes']>()
   })
 })
+
+describe('handle with a host that is not a host', () => {
+  const app = new Hono()
+  app.get('/public', (c) => c.text(`public ${c.req.url}`))
+  app.get('/admin', (c) => c.text('admin'))
+  const handler = handle(app)
+
+  const albEvent = (host: string, multiValue = false): LambdaEvent =>
+    ({
+      requestContext: {
+        elb: {
+          targetGroupArn: 'arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/t/1',
+        },
+      },
+      httpMethod: 'GET',
+      path: '/public',
+      ...(multiValue ? { multiValueHeaders: { host: [host] } } : { headers: { host } }),
+      body: '',
+      isBase64Encoded: false,
+    }) as unknown as LambdaEvent
+
+  it.each(['example.com', 'example.com:8443', 'my_service.internal', '127.0.0.1', '[::1]:3000'])(
+    'Should accept the host %s',
+    async (host) => {
+      const result = await handler(albEvent(host))
+      expect(result.statusCode).toBe(200)
+      expect(result.body).toBe(`public https://${host}/public`)
+    }
+  )
+
+  it.each(['x/admin#', 'x/admin?', 'a@b', 'x\\admin', 'x y', 'x#', ' example.com', '[::1'])(
+    'Should answer 400 for the host %j',
+    async (host) => {
+      for (const multiValue of [false, true]) {
+        const result = await handler(albEvent(host, multiValue))
+        expect(result.statusCode).toBe(400)
+        expect(result.body).toBe('Invalid request')
+      }
+    }
+  )
+})
