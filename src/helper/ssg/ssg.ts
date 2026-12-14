@@ -34,6 +34,11 @@ export const DEFAULT_OUTPUT_DIR = './static'
 export interface FileSystemModule {
   writeFile(path: string, data: string | Uint8Array): Promise<void>
   mkdir(path: string, options: { recursive: boolean }): Promise<void | string>
+  /**
+   * Resolves symlinks. When it is given, files are not written through
+   * a symlink that points outside the output directory.
+   */
+  realpath?(path: string): Promise<string>
 }
 
 /**
@@ -319,6 +324,12 @@ export const saveContentToFile = async (
   if (dirPath !== '' && !createdDirs.has(dirPath)) {
     await fsModule.mkdir(dirPath, { recursive: true })
     createdDirs.add(dirPath)
+  }
+  if (fsModule.realpath) {
+    ensureWithinOutDir(
+      await fsModule.realpath(outDir),
+      joinPaths(await fsModule.realpath(dirPath || '.'), filePath.slice(dirPath.length))
+    )
   }
   if (typeof content === 'string') {
     await fsModule.writeFile(filePath, content)

@@ -15,6 +15,7 @@ export const denoFileSystemModule: FileSystemModule = {
   mkdir: async (path, options) => {
     return Deno.mkdir(path, { recursive: options?.recursive ?? false })
   },
+  realpath: (path) => Deno.realPath(path),
 }
 
 /**

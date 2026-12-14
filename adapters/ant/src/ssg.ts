@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, writeFile } from 'node:fs/promises'
 import { toSSG as baseToSSG } from 'hono/ssg'
 import type { FileSystemModule, ToSSGAdaptorInterface } from 'hono/ssg'
 
@@ -14,6 +14,7 @@ export const antFileSystemModule: FileSystemModule = {
   mkdir: async (path, options) => {
     await mkdir(path, { recursive: options?.recursive ?? false })
   },
+  realpath: (path) => realpath(path),
 }
 
 /**

@@ -1,5 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /** @jsxImportSource ../../jsx */
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Hono } from '../../hono'
 import { poweredBy } from '../../middleware/powered-by'
 import {
@@ -781,6 +784,52 @@ describe('saveContentToFile function', () => {
 
     expect(fsMock.mkdir).not.toHaveBeenCalled()
     expect(fsMock.writeFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('saveContentToFile with symlinks', () => {
+  let root: string
+  const nodeFs: FileSystemModule = {
+    writeFile: (path, data) => writeFile(path, data),
+    mkdir: (path, options) => mkdir(path, options),
+    realpath: (path) => realpath(path),
+  }
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'hono-ssg-'))
+    await mkdir(join(root, 'out'))
+    await mkdir(join(root, 'outside'))
+  })
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('should reject writing through a symlink that points outside outDir', async () => {
+    await symlink(join(root, 'outside'), join(root, 'out', 'link'), 'dir')
+
+    await expect(
+      saveContentToFile(
+        Promise.resolve({ routePath: '/link/pwned', content: 'owned', mimeType: 'text/html' }),
+        nodeFs,
+        join(root, 'out')
+      )
+    ).rejects.toThrow('Path traversal detected')
+    await expect(readFile(join(root, 'outside', 'pwned.html'), 'utf-8')).rejects.toThrow()
+  })
+
+  it('should allow a symlinked outDir and a symlink inside outDir', async () => {
+    await mkdir(join(root, 'out', 'inside'))
+    await symlink(join(root, 'out'), join(root, 'out-link'), 'dir')
+    await symlink(join(root, 'out', 'inside'), join(root, 'out', 'alias'), 'dir')
+
+    const filePath = await saveContentToFile(
+      Promise.resolve({ routePath: '/alias/page', content: 'ok', mimeType: 'text/html' }),
+      nodeFs,
+      join(root, 'out-link')
+    )
+    expect(filePath).toBeDefined()
+    expect(await readFile(join(root, 'out', 'inside', 'page.html'), 'utf-8')).toBe('ok')
   })
 })
 
