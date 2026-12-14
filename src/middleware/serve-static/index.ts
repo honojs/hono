@@ -47,7 +47,6 @@ export const serveStatic = <E extends Env = Env>(
   }
 ): MiddlewareHandler => {
   const root = options.root ?? './'
-  const optionPath = options.path
   const join = options.join ?? defaultJoin
 
   return async (c, next) => {
@@ -80,12 +79,16 @@ export const serveStatic = <E extends Env = Env>(
         await options.onNotFound?.(c.req.path, c)
         return next()
       }
+      if (options.rewriteRequestPath) {
+        filename = options.rewriteRequestPath(filename)
+        if (/(?:^|\/)\.\.(?:$|\/)|\\/.test(filename)) {
+          await options.onNotFound?.(c.req.path, c)
+          return next()
+        }
+      }
     }
 
-    let path = join(
-      root,
-      !optionPath && options.rewriteRequestPath ? options.rewriteRequestPath(filename) : filename
-    )
+    let path = join(root, filename)
 
     if (options.isDir && (await options.isDir(path))) {
       path = join(path, DEFAULT_DOCUMENT)

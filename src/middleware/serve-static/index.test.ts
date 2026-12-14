@@ -231,6 +231,38 @@ describe('Serve Static Middleware', () => {
     expect(await res.text()).toBe('404 Not Found')
   })
 
+  it.each(['/../secret.txt', '/static/../../secret.txt', '..', '\\secret.txt', '/static\\..\\x'])(
+    'Should not serve a rewritten path with a dot-dot segment or a backslash - %s',
+    async (rewritten) => {
+      const onNotFound = vi.fn()
+      const app = new Hono().use(
+        '/static/*',
+        baseServeStatic({ getContent, rewriteRequestPath: () => rewritten, onNotFound })
+      )
+
+      const res = await app.request('/static/hello.txt')
+
+      expect(res.status).toBe(404)
+      expect(getContent).not.toBeCalled()
+      expect(onNotFound).toHaveBeenCalledWith('/static/hello.txt', expect.anything())
+    }
+  )
+
+  it.each([
+    ['./.static/hello.txt', '.static/hello.txt'],
+    ['/assets/..hello.txt', 'assets/..hello.txt'],
+  ])('Should serve a rewritten path - %s', async (rewritten, path) => {
+    const app = new Hono().use(
+      '/static/*',
+      baseServeStatic({ getContent, rewriteRequestPath: () => rewritten })
+    )
+
+    const res = await app.request('/static/hello.txt')
+
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe(`Hello in ${path}`)
+  })
+
   it('Should return a pre-compressed zstd response - /static/hello.html', async () => {
     const app = new Hono().use(
       '*',
