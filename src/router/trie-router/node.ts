@@ -127,7 +127,7 @@ export class Node<T> {
           if (typeof pattern === 'string') {
             if (pattern === '*' || part.startsWith(pattern.slice(0, -1))) {
               this.#pushHandlerSets(handlerSets, child, method, node.#params)
-              if (pattern === '*') {
+              if (pattern === '*' && part !== '') {
                 child.#params = params
                 tempNodes.push(child)
               }

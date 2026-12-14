@@ -290,6 +290,21 @@ describe('except', () => {
     expect(await res.text()).toBe('Hello Maintenance')
   })
 
+  it('Should call middleware for an empty segment at a wildcard in the middle of the condition', async () => {
+    app.use(
+      '/api/*',
+      except('/api/*/public/*', async (c) => c.text('Unauthorized', 401))
+    )
+    app.get('/api/*/public/*', (c) => c.text('public'))
+    app.get('/api/*', (c) => c.text('protected'))
+
+    let res = await app.request('http://localhost/api/x/public/a')
+    expect(await res.text()).toBe('public')
+
+    res = await app.request('http://localhost/api//public/a')
+    expect(res.status).toBe(401)
+  })
+
   it('Should call all middleware, except the one that matches some of the conditions', async () => {
     const middleware1 = vi.fn(nextMiddleware)
     const middleware2 = vi.fn(nextMiddleware)

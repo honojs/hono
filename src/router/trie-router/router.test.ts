@@ -22,6 +22,15 @@ describe('TrieRouter - alternation in a constrained param', () => {
   })
 })
 
+describe('TrieRouter - a standalone wildcard in the middle of a path', () => {
+  it('does not match an empty segment', () => {
+    const router = new TrieRouter<string>()
+    router.add('GET', '/api/*/public/*', 'public')
+    expect(router.match('GET', '/api/x/public/a')[0].map(([h]) => h)).toEqual(['public'])
+    expect(router.match('GET', '/api//public/a')[0]).toEqual([])
+  })
+})
+
 describe('TrieRouter', () => {
   runTest({
     newRouter: () => new TrieRouter(),
