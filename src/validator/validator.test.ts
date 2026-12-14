@@ -506,6 +506,55 @@ describe('JSON and FormData', () => {
   })
 })
 
+describe('Content-Type with several media types', () => {
+  const app = new Hono()
+  app.post(
+    '/json',
+    validator('json', (value) => value),
+    (c) => c.json(c.req.valid('json'))
+  )
+  app.post(
+    '/form',
+    validator('form', (value) => value),
+    (c) => c.json(c.req.valid('form'))
+  )
+
+  it.each(['application/json, application/json', 'text/plain, application/json'])(
+    'Should return 400 for the json target with %s',
+    async (contentType) => {
+      const res = await app.request('/json', {
+        method: 'POST',
+        body: JSON.stringify({ foo: 'bar' }),
+        headers: { 'Content-Type': contentType },
+      })
+      expect(res.status).toBe(400)
+    }
+  )
+
+  it.each([
+    'application/x-www-form-urlencoded, application/x-www-form-urlencoded',
+    'text/plain, application/x-www-form-urlencoded',
+  ])('Should return 400 for the form target with %s', async (contentType) => {
+    const res = await app.request('/form', {
+      method: 'POST',
+      body: 'foo=bar',
+      headers: { 'Content-Type': contentType },
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it('Should validate a multipart body whose quoted boundary has a comma', async () => {
+    const body = '--a,b\r\nContent-Disposition: form-data; name="foo"\r\n\r\nbar\r\n--a,b--\r\n'
+    const res = await app.request('/form', {
+      method: 'POST',
+      body,
+      headers: { 'Content-Type': 'multipart/form-data; boundary="a,b"' },
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ foo: 'bar' })
+  })
+})
+
 describe('Cached contents', () => {
   describe('json', () => {
     const app = new Hono()
