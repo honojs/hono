@@ -42,3 +42,16 @@ describe('TrieRouter - method names from Object.prototype', () => {
     }
   )
 })
+
+describe('TrieRouter - a multi-segment param followed by a trailing slash', () => {
+  it('matches the route', () => {
+    const router = new TrieRouter<string>()
+    router.add('GET', '/admin/:rest{.+}/', 'rest')
+    router.add('GET', '/admin/:page/', 'page')
+    expect(router.match('GET', '/admin/settings/')[0]).toEqual([
+      ['rest', { rest: 'settings' }],
+      ['page', { page: 'settings' }],
+    ])
+    expect(router.match('GET', '/admin/a/b/')[0]).toEqual([['rest', { rest: 'a/b' }]])
+  })
+})
