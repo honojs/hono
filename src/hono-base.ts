@@ -398,7 +398,7 @@ class Hono<
 
       await next()
     }
-    this.#addRoute(METHOD_NAME_ALL, mergePath(path, '*'), handler)
+    this.#addRoute(METHOD_NAME_ALL, /(?:^|\/)\*$/.test(path) ? path : mergePath(path, '*'), handler)
     return this
   }
 

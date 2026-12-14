@@ -2866,6 +2866,29 @@ describe('app.mount()', () => {
       expect(await res.text()).toBe('/public/admin/secret')
     })
 
+    it('Should strip a prefix that ends with a wildcard', async () => {
+      const app = new Hono()
+      app.all('/api/:tenant/admin/*', (c) => c.text('Unauthorized', 401))
+      app.mount('/api/:tenant/*', anotherApp)
+
+      let res = await app.request('/api/a/b/c')
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('/b/c')
+
+      res = await app.request('/api/a/x/admin/secret')
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('/x/admin/secret')
+    })
+
+    it('Should not strip a segment for a wildcard-only mount path', async () => {
+      const app = new Hono()
+      app.mount('*', anotherApp)
+
+      const res = await app.request('/b/c')
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('/b/c')
+    })
+
     it('Should strip the prefix with `strict: false`', async () => {
       const app = new Hono({ strict: false })
       app.mount('/api', anotherApp)
