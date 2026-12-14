@@ -75,6 +75,30 @@ describe('LinearRouter', () => {
     })
   })
 
+  describe('Pattern whose first match is shorter than the segment', () => {
+    it.each([
+      ['/exports/:name{.+\\.(?:json|jsonl)}', '/exports/users.jsonl', 'users.jsonl'],
+      ['/api/:v{v1|v10}/admin', '/api/v10/admin', 'v10'],
+      ['/:lang{en|en-US}/:page', '/en-US/account', 'en-US'],
+    ])('%s matches %s', (route, path, value) => {
+      const router = new LinearRouter<string>()
+      router.add('GET', route, 'handler')
+      const [res] = router.match('GET', path)
+      expect(res.length).toBe(1)
+      expect(Object.values(res[0][1])[0]).toBe(value)
+    })
+
+    it.each([
+      ['/:lang{en|fr}', '/english'],
+      ['/api/:v{v1|v10}/admin', '/api/v100/admin'],
+    ])('%s does not match %s', (route, path) => {
+      const router = new LinearRouter<string>()
+      router.add('GET', route, 'handler')
+      const [res] = router.match('GET', path)
+      expect(res.length).toBe(0)
+    })
+  })
+
   describe('Skip part', () => {
     const router = new LinearRouter<string>()
 
