@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
+import { mkdir, realpath } from 'node:fs/promises'
 import { toSSG as baseToSSG } from 'hono/ssg'
 import type { FileSystemModule, ToSSGAdaptorInterface } from 'hono/ssg'
 
@@ -14,7 +15,10 @@ export const bunFileSystemModule: FileSystemModule = {
   writeFile: async (path, data) => {
     await write(path, data)
   },
-  mkdir: async () => {},
+  mkdir: async (path, options) => {
+    await mkdir(path, { recursive: options?.recursive ?? false })
+  },
+  realpath: (path) => realpath(path),
 }
 
 /**

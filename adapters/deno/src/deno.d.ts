@@ -42,6 +42,14 @@ declare namespace Deno {
   export function writeFile(path: string, data: Uint8Array): Promise<void>
 
   /**
+   * Resolves the real path of the specified path, following symlinks.
+   *
+   * @param path The path to resolve.
+   * @returns A promise that resolves with the real path.
+   */
+  export function realPath(path: string): Promise<string>
+
+  /**
    * Errors of Deno
    */
   export const errors: Record<string, Function>
