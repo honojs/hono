@@ -1,6 +1,6 @@
 {
   "name": "@hono/bun",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Bun adapter for Hono",
   "type": "module",
   "types": "./dist/index.d.ts",
