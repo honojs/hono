@@ -33,24 +33,24 @@ export class PatternRouter<T> implements Router<T> {
       this.add(method, parent, handler)
     }
 
-    const parts = (path.match(/\/?(:\w+(?:{(?:(?:{[\d,]+})|[^}])+})?)|\/?[^\/\?]+/g) || []).map(
-      (part) => {
-        const match = part.match(/^\/:([^{]+)(?:{(.*)})?/)
-        if (
-          match?.[2] &&
-          (match[2].startsWith('^') || /^(?:\\.|[^\\])*?(?:\\[1-9k]|\(\?<[^=!])/.test(match[2]))
-        ) {
-          throw new UnsupportedPathError(routePath)
-        }
-        return match
-          ? `/(?<${match[1]}>${match[2] || '[^/]+'})`
-          : part === '/*'
-            ? '/[^/]+'
-            : part.endsWith('*')
-              ? part.slice(0, -1).replace(/[.\\+*[^\]$()]/g, '\\$&') + '[^/]*'
-              : part.replace(/[.\\+*[^\]$()]/g, '\\$&')
+    const parts = (
+      path.match(/\/?(:\w+(?:{(?:(?:{[\d,]+})|[^}])+})?)|\/?[^\/\?]+|\/(?=\/)/g) || []
+    ).map((part) => {
+      const match = part.match(/^\/:([^{]+)(?:{(.*)})?/)
+      if (
+        match?.[2] &&
+        (match[2].startsWith('^') || /^(?:\\.|[^\\])*?(?:\\[1-9k]|\(\?<[^=!])/.test(match[2]))
+      ) {
+        throw new UnsupportedPathError(routePath)
       }
-    )
+      return match
+        ? `/(?<${match[1]}>${match[2] || '[^/]+'})`
+        : part === '/*'
+          ? '/[^/]+'
+          : part.endsWith('*')
+            ? part.slice(0, -1).replace(/[.\\+*[^\]$()]/g, '\\$&') + '[^/]*'
+            : part.replace(/[.\\+*[^\]$()]/g, '\\$&')
+    })
 
     try {
       this.#routes.push([new RegExp(`^${parts.join('')}${suffix}`), method, handler])
