@@ -54,4 +54,14 @@ describe('published declarations', () => {
     expect(result.stdout + result.stderr).toBe('')
     expect(result.status).toBe(0)
   })
+
+  it(
+    'apply the module augmentation of middleware with hono/tiny and hono/quick',
+    { timeout: 30_000 },
+    () => {
+      const result = compileFixture('preset-augmentation')
+      expect(result.stdout + result.stderr).toBe('')
+      expect(result.status).toBe(0)
+    }
+  )
 })
