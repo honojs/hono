@@ -269,6 +269,45 @@ describe('Proxy Middleware', () => {
       expect(req.headers.get('X-Forwarded-Host')).toBe('example.com')
     })
 
+    it('drop Expect and Connection from the final request headers', async () => {
+      const app = new Hono()
+      app.post('/proxy/:path', (c) =>
+        proxy(`https://example.com/${c.req.param('path')}`, {
+          ...c.req,
+          headers: { ...c.req.header(), 'X-Forwarded-Host': 'example.com' },
+        })
+      )
+
+      await app.request('/proxy/hop-by-hop', {
+        method: 'POST',
+        body: 'test',
+        headers: {
+          Expect: '100-continue',
+          Connection: 'keep-alive, x-foo',
+          'Custom-Header': 'test',
+        },
+      })
+      const req = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][0]
+
+      expect(req.headers.get('Expect')).toBeNull()
+      expect(req.headers.get('Connection')).toBeNull()
+      expect(req.headers.get('Custom-Header')).toBe('test')
+    })
+
+    it('drop Expect from the raw request', async () => {
+      const app = new Hono()
+      app.post('/proxy/:path', (c) => proxy(`https://example.com/${c.req.param('path')}`, c.req))
+
+      await app.request('/proxy/hop-by-hop', {
+        method: 'POST',
+        body: 'test',
+        headers: { Expect: '100-continue' },
+      })
+      const req = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][0]
+
+      expect(req.headers.get('Expect')).toBeNull()
+    })
+
     it('remove response headers listed in the Connection header', async () => {
       const app = new Hono()
       app.get('/proxy/:path', (c) => proxy(`https://example.com/${c.req.param('path')}`))
