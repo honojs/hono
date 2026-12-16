@@ -171,11 +171,11 @@ export const keepBarrelImportsInDts: TsdownPluginOption = {
 
 /**
  * Write the relative specifier of `declare module` with its `.js` file, such as
- * `'../../index.js'` for `'../..'`.
+ * `'../../context.js'` for `'../../context'`.
  *
- * Under `moduleResolution: NodeNext` a consumer's tsc cannot resolve `'../..'` in an ESM
- * package, so the augmentation does not reach `hono`. The source keeps `'../..'` because Deno
- * cannot resolve `'../../index.js'` in `src`, where there is no `.js` file.
+ * Under `moduleResolution: NodeNext` a consumer's tsc cannot resolve `'../../context'` in an ESM
+ * package, so the augmentation does not reach `hono`. The source keeps `'../../context'` because Deno
+ * cannot resolve `'../../context.js'` in `src`, where there is no `.js` file.
  */
 export const addExtensionToModuleAugmentationInDts: TsdownPluginOption = {
   name: 'hono:add-extension-to-module-augmentation-in-dts',
