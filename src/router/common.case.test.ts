@@ -1128,6 +1128,19 @@ export const runTest = ({
       })
     })
 
+    describe('Routes registered with an empty segment', () => {
+      it.each([
+        ['//foo', '/foo'],
+        ['/a//b', '/a/b'],
+        ['/s//', '/s/'],
+      ])('matches %s only with its empty segment', (route, path) => {
+        router.add('GET', route, 'empty')
+
+        expect(match('GET', route)).toEqual([{ handler: 'empty', params: {} }])
+        expect(match('GET', path)).toEqual([])
+      })
+    })
+
     describe('Empty path segment', () => {
       beforeEach(() => {
         router.add('GET', '/u/:id/posts', 'posts')
