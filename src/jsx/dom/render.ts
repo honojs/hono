@@ -454,14 +454,10 @@ const apply = (node: NodeObject, container: Container, isNew: boolean): void => 
 
 const findChildNodeIndex = (
   childNodes: NodeListOf<ChildNode>,
-  child: ChildNode | undefined
+  match: (child: ChildNode) => boolean
 ): number | undefined => {
-  if (!child) {
-    return
-  }
-
   for (let i = 0, len = childNodes.length; i < len; i++) {
-    if (childNodes[i] === child) {
+    if (match(childNodes[i])) {
       return i
     }
   }
@@ -485,14 +481,20 @@ const applyNodeObject = (node: NodeObject, container: Container, isNew: boolean)
   } else if (!childNodes.length) {
     offset = 0
   } else {
-    const offsetByNextNode = findChildNodeIndex(childNodes, findInsertBefore(node.nN))
-    if (offsetByNextNode !== undefined) {
+    const nextNode = findInsertBefore(node.nN)
+    const offsetByNextNode = findChildNodeIndex(childNodes, (c) => c === nextNode)
+    const nextElements = new Set<ChildNode | false | undefined>(
+      next.map((n) => n.tag !== HONO_PORTAL_ELEMENT && n.e)
+    )
+    const offsetByFirstChild = findChildNodeIndex(childNodes, (c) => nextElements.has(c))
+    if (
+      offsetByNextNode !== undefined &&
+      (offsetByFirstChild ?? offsetByNextNode) >= offsetByNextNode
+    ) {
       insertBeforeNode = childNodes[offsetByNextNode]
       offset = offsetByNextNode
     } else {
-      offset =
-        findChildNodeIndex(childNodes, next.find((n) => n.tag !== HONO_PORTAL_ELEMENT && n.e)?.e) ??
-        -1
+      offset = offsetByFirstChild ?? -1
     }
 
     if (offset === -1) {

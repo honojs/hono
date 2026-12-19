@@ -1085,6 +1085,63 @@ describe('DOM', () => {
       expect(insertBeforeSpy).not.toHaveBeenCalled()
     })
 
+    it('should not move existing children when a child is added before a sibling', async () => {
+      let setItems: (items: string[]) => void = () => {}
+      const List = () => {
+        const [items, _setItems] = useState(['a', 'b'])
+        setItems = _setItems
+        return (
+          <>
+            {items.map((item) => (
+              <button key={item}>{item}</button>
+            ))}
+          </>
+        )
+      }
+      render(
+        <p>
+          <List />
+          <span>after</span>
+        </p>,
+        root
+      )
+      const [a, b] = root.querySelectorAll('button')
+
+      const insertBeforeSpy = vi.spyOn(dom.window.Node.prototype, 'insertBefore')
+      setItems(['a', 'b', 'c'])
+      await Promise.resolve()
+      expect(root.innerHTML).toBe(
+        '<p><button>a</button><button>b</button><button>c</button><span>after</span></p>'
+      )
+      expect(insertBeforeSpy.mock.calls.map(([node]) => node)).not.toContain(a)
+      expect(insertBeforeSpy.mock.calls.map(([node]) => node)).not.toContain(b)
+    })
+
+    it('should keep children before a sibling when they are reordered', async () => {
+      let setItems: (items: string[]) => void = () => {}
+      const List = () => {
+        const [items, _setItems] = useState([...'gdeafb'])
+        setItems = _setItems
+        return (
+          <>
+            {items.map((item) => (
+              <b key={item}>{item}</b>
+            ))}
+          </>
+        )
+      }
+      render(
+        <p>
+          <List />
+          <span>]</span>
+        </p>,
+        root
+      )
+      setItems([...'feagdb'])
+      await Promise.resolve()
+      expect(root.textContent).toBe('feagdb]')
+    })
+
     it('should not call insertBefore for unchanged complex dom tree', async () => {
       let setCount: (count: number) => void = () => {}
       const App = () => {
