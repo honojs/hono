@@ -170,9 +170,15 @@ export const proxy: ProxyFetch = async (input, proxyInit) => {
     ...preprocessRequestInit(requestInit as RequestInit),
   })
   // fetch picks the framing itself and rejects these headers, even when they come from `headers`
-  req.headers.delete('transfer-encoding')
-  req.headers.delete('keep-alive')
-  req.headers.delete('accept-encoding')
+  for (const header of [
+    'transfer-encoding',
+    'keep-alive',
+    'connection',
+    'expect',
+    'accept-encoding',
+  ]) {
+    req.headers.delete(header)
+  }
 
   const res = await (customFetch || fetch)(req)
   const resHeaders = new Headers(res.headers)
