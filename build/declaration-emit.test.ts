@@ -43,7 +43,7 @@ describe('published declarations', () => {
 
   it('apply the module augmentation of middleware under NodeNext', { timeout: 30_000 }, () => {
     const result = compileFixture('module-augmentation')
-    // Under NodeNext, `declare module '../..'` does not resolve in an ESM package,
+    // Under NodeNext, `declare module '../../context'` does not resolve in an ESM package,
     // so `c.get('requestId')` and the others fail with TS2769.
     expect(result.stdout + result.stderr).toBe('')
     expect(result.status).toBe(0)
@@ -54,4 +54,14 @@ describe('published declarations', () => {
     expect(result.stdout + result.stderr).toBe('')
     expect(result.status).toBe(0)
   })
+
+  it(
+    'apply the module augmentation of middleware with hono/tiny and hono/quick',
+    { timeout: 30_000 },
+    () => {
+      const result = compileFixture('preset-augmentation')
+      expect(result.stdout + result.stderr).toBe('')
+      expect(result.status).toBe(0)
+    }
+  )
 })
