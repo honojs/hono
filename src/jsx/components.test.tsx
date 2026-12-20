@@ -831,7 +831,7 @@ d.replaceWith(c.content)
     it('no error', async () => {
       const errors: Error[] = []
       const html = (
-        <ErrorBoundary fallbackRender={fallbackRenderer}>
+        <ErrorBoundary fallbackRender={fallbackRenderer} onError={(err) => errors.push(err)}>
           <Component />
         </ErrorBoundary>
       )
