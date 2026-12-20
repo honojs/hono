@@ -41,7 +41,7 @@ export type JSONValue = JSONObject | JSONArray | JSONPrimitive
  * A value that `JSON.parse()` can return. `JSONValue` is for the input, so it also accepts a value
  * that is not JSON, such as `undefined` or a function.
  */
-type ParsedJSONValue = JSONPrimitive | { [key: string]: ParsedJSONValue } | ParsedJSONValue[]
+export type ParsedJSONValue = JSONPrimitive | { [key: string]: ParsedJSONValue } | ParsedJSONValue[]
 /**
  * Convert a type to a JSON-compatible type.
  *
