@@ -465,6 +465,19 @@ const findChildNodeIndex = (
   return
 }
 
+const getElement = (n: Node): ChildNode | false | undefined => n.tag !== HONO_PORTAL_ELEMENT && n.e
+
+const findFirstChildIndex = (
+  childNodes: NodeListOf<ChildNode>,
+  next: Node[]
+): number | undefined => {
+  if (childNodes[0] === next.find(getElement)?.e) {
+    return 0
+  }
+  const elements = new Set(next.map(getElement))
+  return findChildNodeIndex(childNodes, (c) => elements.has(c))
+}
+
 const cancelBuild: symbol = Symbol()
 const applyNodeObject = (node: NodeObject, container: Container, isNew: boolean): void => {
   const next: Node[] = []
@@ -482,11 +495,11 @@ const applyNodeObject = (node: NodeObject, container: Container, isNew: boolean)
     offset = 0
   } else {
     const nextNode = findInsertBefore(node.nN)
-    const offsetByNextNode = findChildNodeIndex(childNodes, (c) => c === nextNode)
-    const nextElements = new Set<ChildNode | false | undefined>(
-      next.map((n) => n.tag !== HONO_PORTAL_ELEMENT && n.e)
-    )
-    const offsetByFirstChild = findChildNodeIndex(childNodes, (c) => nextElements.has(c))
+    const offsetByNextNode =
+      nextNode?.parentNode === container
+        ? findChildNodeIndex(childNodes, (c) => c === nextNode)
+        : undefined
+    const offsetByFirstChild = findFirstChildIndex(childNodes, next)
     if (
       offsetByNextNode !== undefined &&
       (offsetByFirstChild ?? offsetByNextNode) >= offsetByNextNode
