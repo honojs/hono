@@ -3,6 +3,7 @@
 import { expectTypeOf } from 'vitest'
 import { hc } from './client'
 import type { Context, ExecutionContext } from './context'
+import { stream } from './helper/streaming'
 import { Hono } from './hono'
 import { HTTPException } from './http-exception'
 import { logger } from './middleware/logger'
@@ -3060,6 +3061,92 @@ describe('HEAD method', () => {
     expect(res.headers.get('X-Message')).toBe('Foo')
     expect(res.headers.get('X-Method')).toBe('HEAD')
     expect(res.body).toBe(null)
+  })
+
+  describe('With a streaming body', () => {
+    const head = (app: Hono, path: string) => app.request(path, { method: 'HEAD' })
+
+    it('Should cancel the body of the GET response', async () => {
+      const app = new Hono()
+      const cancel = vi.fn()
+      app.get('/stream', (c) => {
+        c.header('X-Message', 'Foo')
+        return c.body(new ReadableStream({ cancel }))
+      })
+
+      const res = await head(app, '/stream')
+      expect(res.status).toBe(200)
+      expect(res.headers.get('X-Message')).toBe('Foo')
+      expect(res.body).toBe(null)
+      expect(cancel).toHaveBeenCalledTimes(1)
+    })
+
+    it('Should not cancel the body of a GET request', async () => {
+      const app = new Hono()
+      const cancel = vi.fn()
+      app.get('/stream', (c) => c.body(new ReadableStream({ cancel })))
+
+      const res = await app.request('/stream')
+      expect(res.status).toBe(200)
+      expect(cancel).not.toHaveBeenCalled()
+      await res.body?.cancel()
+    })
+
+    it('Should return the response if cancel() never settles', async () => {
+      const app = new Hono()
+      const cancel = vi.fn(() => new Promise<void>(() => {}))
+      app.get('/stream', (c) => c.body(new ReadableStream({ cancel })))
+
+      const res = await head(app, '/stream')
+      expect(res.status).toBe(200)
+      expect(res.body).toBe(null)
+      expect(cancel).toHaveBeenCalledTimes(1)
+    })
+
+    it('Should return the response if cancel() fails', async () => {
+      const app = new Hono()
+      const cancel = vi.fn(() => {
+        throw new Error('cancel failed')
+      })
+      app.get('/stream', (c) => c.body(new ReadableStream({ cancel })))
+
+      const res = await head(app, '/stream')
+      expect(res.status).toBe(200)
+      expect(res.body).toBe(null)
+      expect(cancel).toHaveBeenCalledTimes(1)
+    })
+
+    it('Should abort the stream of the streaming helper', async () => {
+      const app = new Hono()
+      const onAbort = vi.fn()
+      app.get('/stream', (c) =>
+        stream(c, async (stream) => {
+          stream.onAbort(onAbort)
+          while (!stream.aborted) {
+            await stream.write('a')
+            await stream.sleep(1)
+          }
+        })
+      )
+
+      const res = await head(app, '/stream')
+      expect(res.status).toBe(200)
+      expect(res.body).toBe(null)
+      await vi.waitFor(() => expect(onAbort).toHaveBeenCalledTimes(1))
+    })
+
+    it('Should return the response if the body is locked', async () => {
+      const app = new Hono()
+      app.get('/stream', () => {
+        const res = new Response(new ReadableStream())
+        res.body!.getReader()
+        return res
+      })
+
+      const res = await head(app, '/stream')
+      expect(res.status).toBe(200)
+      expect(res.body).toBe(null)
+    })
   })
 })
 
