@@ -472,11 +472,11 @@ d.remove()
         html += textDecoder.decode(chunk)
       }
 
-      const scripts = html.match(/<script[^>]*>/g)
-      expect(scripts?.length).toBe(error ? 2 : 3)
-      expect(new Set(scripts)).toEqual(
-        new Set(['<script nonce="&quot;&gt;&lt;script&gt;x&lt;/script&gt;">'])
-      )
+      const scriptCount = error ? 2 : 3
+      expect(html.split('<script').length - 1).toBe(scriptCount)
+      expect(
+        html.split('<script nonce="&quot;&gt;&lt;script&gt;x&lt;/script&gt;">').length - 1
+      ).toBe(scriptCount)
     })
 
     it('error with StreamingContext', async () => {
