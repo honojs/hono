@@ -68,7 +68,7 @@ const withoutBodyHeaders = (headers: Headers) => {
  */
 export const methodOverride = (options: MethodOverrideOptions): MiddlewareHandler =>
   async function methodOverride(c, next) {
-    if (c.req.method === 'GET') {
+    if (/^(?:GET|HEAD|OPTIONS)$/.test(c.req.method)) {
       return await next()
     }
 

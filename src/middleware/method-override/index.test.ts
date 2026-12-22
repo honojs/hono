@@ -349,4 +349,39 @@ describe('Method Override Middleware', () => {
       expect(await res.json()).toEqual({ body: 'message=Hello', contentLength: null })
     })
   })
+
+  describe('HEAD and OPTIONS requests', () => {
+    const createApp = (options: { header: string } | { query: string } | object) => {
+      const app = new Hono()
+      app.use('/posts', methodOverride({ app, ...options }))
+      app.on(['GET', 'OPTIONS', 'DELETE'], '/posts', (c) => {
+        c.header('X-Handled-Method', c.req.method)
+        return c.text('ok')
+      })
+      return app
+    }
+
+    it.each(['HEAD', 'OPTIONS'])('Should not override %s request by header', async (method) => {
+      const res = await createApp({ header: 'X-METHOD-OVERRIDE' }).request('/posts', {
+        method,
+        headers: { 'X-METHOD-OVERRIDE': 'DELETE' },
+      })
+      expect(res.headers.get('X-Handled-Method')).toBe(method)
+    })
+
+    it.each(['HEAD', 'OPTIONS'])('Should not override %s request by query', async (method) => {
+      const res = await createApp({ query: '_method' }).request('/posts?_method=DELETE', {
+        method,
+      })
+      expect(res.headers.get('X-Handled-Method')).toBe(method)
+    })
+
+    it('Should not override OPTIONS request by form', async () => {
+      const res = await createApp({}).request('/posts', {
+        method: 'OPTIONS',
+        body: new URLSearchParams({ _method: 'DELETE' }),
+      })
+      expect(res.headers.get('X-Handled-Method')).toBe('OPTIONS')
+    })
+  })
 })
