@@ -1,6 +1,6 @@
 {
   "name": "@hono/deno",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Deno adapter for Hono",
   "type": "module",
   "types": "./dist/index.d.ts",
