@@ -57,10 +57,7 @@ export const getValidationTarget = (
   target: keyof ValidationTargets
 ): unknown | Promise<unknown> => {
   const contentType = c.req.header('Content-Type')
-  if (
-    (target === 'json' || target === 'form') &&
-    contentType?.replace(/"(?:[^"\\]|\\.)*"/g, '').includes(',')
-  ) {
+  if ((target === 'json' || target === 'form') && getMediaType(contentType).includes(',')) {
     throw new HTTPException(400, { message: 'Invalid Content-Type' })
   }
 

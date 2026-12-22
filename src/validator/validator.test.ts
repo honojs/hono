@@ -519,21 +519,23 @@ describe('Content-Type with several media types', () => {
     (c) => c.json(c.req.valid('form'))
   )
 
-  it.each(['application/json, application/json', 'text/plain, application/json'])(
-    'Should return 400 for the json target with %s',
-    async (contentType) => {
-      const res = await app.request('/json', {
-        method: 'POST',
-        body: JSON.stringify({ foo: 'bar' }),
-        headers: { 'Content-Type': contentType },
-      })
-      expect(res.status).toBe(400)
-    }
-  )
+  it.each([
+    'application/json, application/json',
+    'text/plain, application/json',
+    'application/json", "application/json',
+  ])('Should return 400 for the json target with %s', async (contentType) => {
+    const res = await app.request('/json', {
+      method: 'POST',
+      body: JSON.stringify({ foo: 'bar' }),
+      headers: { 'Content-Type': contentType },
+    })
+    expect(res.status).toBe(400)
+  })
 
   it.each([
     'application/x-www-form-urlencoded, application/x-www-form-urlencoded',
     'text/plain, application/x-www-form-urlencoded',
+    'application/x-www-form-urlencoded", "application/x-www-form-urlencoded',
   ])('Should return 400 for the form target with %s', async (contentType) => {
     const res = await app.request('/form', {
       method: 'POST',
@@ -549,6 +551,26 @@ describe('Content-Type with several media types', () => {
       method: 'POST',
       body,
       headers: { 'Content-Type': 'multipart/form-data; boundary="a,b"' },
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ foo: 'bar' })
+  })
+
+  it('Should validate a JSON body with a comma after the media type', async () => {
+    const res = await app.request('/json', {
+      method: 'POST',
+      body: JSON.stringify({ foo: 'bar' }),
+      headers: { 'Content-Type': 'application/json; charset=utf-8, application/json' },
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ foo: 'bar' })
+  })
+
+  it('Should not take long for a long parameter of unclosed quotes', async () => {
+    const res = await app.request('/json', {
+      method: 'POST',
+      body: JSON.stringify({ foo: 'bar' }),
+      headers: { 'Content-Type': `application/json; a=${'\\"'.repeat(128 * 1024)}` },
     })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ foo: 'bar' })
