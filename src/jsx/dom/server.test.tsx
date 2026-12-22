@@ -46,6 +46,12 @@ describe('renderToString', () => {
     )
   })
 
+  it('Should reject a Promise root', () => {
+    expect(() => renderToString(Promise.resolve(unsafeHtml))).toThrow(
+      'Async component is not supported in renderToString'
+    )
+  })
+
   it('Should reject an asynchronous array root', () => {
     expect(() => renderToString([Promise.resolve(unsafeHtml)])).toThrow(
       'Async component is not supported in renderToString'
@@ -121,6 +127,24 @@ describe('renderToReadableStream', () => {
     expect(
       await getStringFromStream(await renderToReadableStream(raw('<strong>trusted</strong>')))
     ).toBe('<strong>trusted</strong>')
+  })
+
+  it('Should escape a string resolved from a Promise root', async () => {
+    const stream = await renderToReadableStream(Promise.resolve(unsafeHtml))
+    expect(await getStringFromStream(stream)).toBe(escapedUnsafeHtml)
+  })
+
+  it('Should preserve trusted HTML resolved from a Promise root', async () => {
+    const stream = await renderToReadableStream(Promise.resolve(raw('<strong>trusted</strong>')))
+    expect(await getStringFromStream(stream)).toBe('<strong>trusted</strong>')
+  })
+
+  it('Should call onError for a rejected Promise root', async () => {
+    const error = new Error('Server error')
+    const onError = vi.fn()
+    const stream = await renderToReadableStream(Promise.reject(error), { onError })
+    expect(await getStringFromStream(stream)).toBe('')
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error)
   })
 
   it('Should escape synchronous and asynchronous array roots', async () => {
