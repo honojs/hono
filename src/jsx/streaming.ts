@@ -4,7 +4,7 @@
  */
 
 import { raw } from '../helper/html'
-import { HtmlEscapedCallbackPhase, resolveCallback } from '../utils/html'
+import { escapeToBuffer, HtmlEscapedCallbackPhase, resolveCallback } from '../utils/html'
 import type { HtmlEscapedString } from '../utils/html'
 import type { Child, FC, PropsWithChildren, Context as JSXContext } from './'
 import { isUntrustedObject, JSXNode, renderChildren, renderUntrustedObject } from './base'
@@ -56,7 +56,12 @@ export const Suspense: FC<PropsWithChildren<{ fallback: any }>> = async ({
     children = [children]
   }
 
-  const nonce = useContext(StreamingContext)?.scriptNonce
+  let nonce = useContext(StreamingContext)?.scriptNonce
+  if (nonce) {
+    const buffer: [string] = ['']
+    escapeToBuffer(nonce, buffer)
+    nonce = buffer[0]
+  }
 
   let resArray: HtmlEscapedString[] | Promise<HtmlEscapedString[]>[] = []
 

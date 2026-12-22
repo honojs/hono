@@ -456,6 +456,29 @@ d.remove()
       )
     })
 
+    it.each([false, true])('escapes scriptNonce with error=%s', async (error) => {
+      const stream = renderToReadableStream(
+        <StreamingContext value={{ scriptNonce: '"><script>x</script>' }}>
+          <ErrorBoundary fallback={<Fallback />}>
+            <Suspense fallback={<p>Loading...</p>}>
+              <Component error={error} />
+            </Suspense>
+          </ErrorBoundary>
+        </StreamingContext>
+      )
+      let html = ''
+      const textDecoder = new TextDecoder()
+      for await (const chunk of stream as any) {
+        html += textDecoder.decode(chunk)
+      }
+
+      const scripts = html.match(/<script[^>]*>/g)
+      expect(scripts?.length).toBe(error ? 2 : 3)
+      expect(new Set(scripts)).toEqual(
+        new Set(['<script nonce="&quot;&gt;&lt;script&gt;x&lt;/script&gt;">'])
+      )
+    })
+
     it('error with StreamingContext', async () => {
       const stream = renderToReadableStream(
         <StreamingContext value={{ scriptNonce: 'test-nonce' }}>

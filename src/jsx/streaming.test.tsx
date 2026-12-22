@@ -142,6 +142,28 @@ d.replaceWith(c.content)
     expect(contentEvaluatedCount).toEqual(1)
   })
 
+  it('Suspense escapes scriptNonce', async () => {
+    const Content = () =>
+      new Promise<HtmlEscapedString>((resolve) => setTimeout(() => resolve(<h1>Hello</h1>), 10))
+
+    const stream = renderToReadableStream(
+      <StreamingContext value={{ scriptNonce: '"><script>x</script>' }}>
+        <Suspense fallback={<p>Loading...</p>}>
+          <Content />
+        </Suspense>
+      </StreamingContext>
+    )
+
+    let html = ''
+    const textDecoder = new TextDecoder()
+    for await (const chunk of stream as any) {
+      html += textDecoder.decode(chunk)
+    }
+
+    expect(html).toContain('<script nonce="&quot;&gt;&lt;script&gt;x&lt;/script&gt;">')
+    expect(html).not.toContain('<script>x</script>')
+  })
+
   it('Suspense with StreamingContext', async () => {
     let contentEvaluatedCount = 0
     const Content = () => {
