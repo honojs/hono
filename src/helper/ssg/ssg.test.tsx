@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /** @jsxImportSource ../../jsx */
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono } from '../../hono'
@@ -793,6 +793,7 @@ describe('saveContentToFile with symlinks', () => {
     writeFile: (path, data) => writeFile(path, data),
     mkdir: (path, options) => mkdir(path, options),
     realpath: (path) => realpath(path),
+    lstat: (path) => lstat(path),
   }
 
   beforeEach(async () => {
@@ -816,6 +817,45 @@ describe('saveContentToFile with symlinks', () => {
       )
     ).rejects.toThrow('Path traversal detected')
     await expect(readFile(join(root, 'outside', 'pwned.html'), 'utf-8')).rejects.toThrow()
+  })
+
+  it('should reject writing through a file symlink that points outside outDir', async () => {
+    await writeFile(join(root, 'outside', 'secret.txt'), 'secret')
+    await symlink(join(root, 'outside', 'secret.txt'), join(root, 'out', 'page.html'))
+
+    await expect(
+      saveContentToFile(
+        Promise.resolve({ routePath: '/page', content: 'owned', mimeType: 'text/html' }),
+        nodeFs,
+        join(root, 'out')
+      )
+    ).rejects.toThrow('Path traversal detected')
+    expect(await readFile(join(root, 'outside', 'secret.txt'), 'utf-8')).toBe('secret')
+  })
+
+  it('should reject writing through a broken file symlink', async () => {
+    await symlink(join(root, 'outside', 'new.txt'), join(root, 'out', 'page.html'))
+
+    await expect(
+      saveContentToFile(
+        Promise.resolve({ routePath: '/page', content: 'owned', mimeType: 'text/html' }),
+        nodeFs,
+        join(root, 'out')
+      )
+    ).rejects.toThrow()
+    await expect(readFile(join(root, 'outside', 'new.txt'), 'utf-8')).rejects.toThrow()
+  })
+
+  it('should allow a file symlink that points inside outDir', async () => {
+    await writeFile(join(root, 'out', 'target.html'), 'old')
+    await symlink(join(root, 'out', 'target.html'), join(root, 'out', 'page.html'))
+
+    await saveContentToFile(
+      Promise.resolve({ routePath: '/page', content: 'ok', mimeType: 'text/html' }),
+      nodeFs,
+      join(root, 'out')
+    )
+    expect(await readFile(join(root, 'out', 'target.html'), 'utf-8')).toBe('ok')
   })
 
   it('should allow a symlinked outDir and a symlink inside outDir', async () => {

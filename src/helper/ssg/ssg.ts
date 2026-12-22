@@ -39,6 +39,12 @@ export interface FileSystemModule {
    * a symlink that points outside the output directory.
    */
   realpath?(path: string): Promise<string>
+  /**
+   * Reads the status of a path without following a symlink. When it is given
+   * with `realpath`, files are not written through a file symlink that points
+   * outside the output directory.
+   */
+  lstat?(path: string): Promise<{ isSymbolicLink(): boolean }>
 }
 
 /**
@@ -326,10 +332,10 @@ export const saveContentToFile = async (
     createdDirs.add(dirPath)
   }
   if (fsModule.realpath) {
-    ensureWithinOutDir(
-      await fsModule.realpath(outDir),
-      joinPaths(await fsModule.realpath(dirPath || '.'), filePath.slice(dirPath.length))
-    )
+    const realFilePath = (await fsModule.lstat?.(filePath).catch(() => undefined))?.isSymbolicLink()
+      ? await fsModule.realpath(filePath)
+      : joinPaths(await fsModule.realpath(dirPath || '.'), filePath.slice(dirPath.length))
+    ensureWithinOutDir(await fsModule.realpath(outDir), realFilePath)
   }
   if (typeof content === 'string') {
     await fsModule.writeFile(filePath, content)
