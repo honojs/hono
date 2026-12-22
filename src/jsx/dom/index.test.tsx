@@ -3491,6 +3491,66 @@ describe('DOM', () => {
     })
   })
 
+  describe('skipped components after a reorder', () => {
+    it('updates a memo component in its new place', () => {
+      const update: Record<string, (n: number) => void> = {}
+      let setItems: (items: string[]) => void = () => {}
+      const Row = memo(({ id }: { id: string }) => {
+        const [n, setN] = useState(0)
+        update[id] = setN
+        return (
+          <li>
+            {id}
+            {n}
+          </li>
+        )
+      })
+      const List = () => {
+        const [items, set] = useState(['a', 'b', 'c'])
+        setItems = set
+        return (
+          <ul>
+            {items.map((id) => (
+              <Row key={id} id={id} />
+            ))}
+          </ul>
+        )
+      }
+      render(<List />, root)
+      flushSync(() => setItems(['c', 'b', 'a']))
+      expect(root.textContent).toBe('c0b0a0')
+      flushSync(() => update.b(1))
+      expect(root.textContent).toBe('c0b1a0')
+    })
+
+    it('inserts an element before a memo component that follows the reordered list', () => {
+      const show: Record<string, (v: boolean) => void> = {}
+      let setItems: (items: string[]) => void = () => {}
+      const Item = ({ id }: { id: string }) => {
+        const [visible, setVisible] = useState(false)
+        show[id] = setVisible
+        return visible ? <li>{id}</li> : null
+      }
+      const Footer = memo(() => <li>end</li>)
+      const List = () => {
+        const [items, set] = useState(['a', 'b', 'c'])
+        setItems = set
+        return (
+          <ul>
+            {items.map((id) => (
+              <Item key={id} id={id} />
+            ))}
+            <Footer />
+          </ul>
+        )
+      }
+      render(<List />, root)
+      flushSync(() => setItems(['a', 'c', 'b']))
+      flushSync(() => show.a(true))
+      expect(root.innerHTML).toBe('<ul><li>a</li><li>end</li></ul>')
+    })
+  })
+
   describe('createPortal', () => {
     it('simple', async () => {
       const App = () => {
