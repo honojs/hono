@@ -346,8 +346,12 @@ class Hono<
   ): Response | Promise<Response> {
     // Handle HEAD method
     if (method === 'HEAD') {
-      return (async () =>
-        new Response(null, await this.#dispatch(request, executionCtx, env, 'GET')))()
+      return (async () => {
+        const res = await this.#dispatch(request, executionCtx, env, 'GET')
+        const headRes = new Response(null, res)
+        res.body?.cancel().catch(() => {})
+        return headRes
+      })()
     }
 
     const path = this.getPath(request, { env })
