@@ -90,10 +90,7 @@ export const validator = <
     let value = {}
     const contentType = c.req.header('Content-Type')
     const mediaType = contentType ? getMediaType(contentType) : ''
-    if (
-      (target === 'json' || target === 'form') &&
-      contentType?.replace(/"(?:[^"\\]|\\.)*"/g, '').includes(',')
-    ) {
+    if ((target === 'json' || target === 'form') && mediaType.includes(',')) {
       throw new HTTPException(400, { message: 'Invalid Content-Type' })
     }
 
