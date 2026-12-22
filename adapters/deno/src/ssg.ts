@@ -8,6 +8,7 @@ import type { FileSystemModule, ToSSGAdaptorInterface } from 'hono/ssg'
  */
 export const denoFileSystemModule: FileSystemModule & {
   realpath?(path: string): Promise<string>
+  lstat?(path: string): Promise<{ isSymbolicLink(): boolean }>
 } = {
   writeFile: async (path, data) => {
     const uint8Data =
@@ -18,6 +19,10 @@ export const denoFileSystemModule: FileSystemModule & {
     return Deno.mkdir(path, { recursive: options?.recursive ?? false })
   },
   realpath: (path) => Deno.realPath(path),
+  lstat: async (path) => {
+    const { isSymlink } = await Deno.lstat(path)
+    return { isSymbolicLink: () => isSymlink }
+  },
 }
 
 /**

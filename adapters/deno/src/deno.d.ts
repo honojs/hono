@@ -50,6 +50,14 @@ declare namespace Deno {
   export function realPath(path: string): Promise<string>
 
   /**
+   * Gets the status of the specified path without following symlinks.
+   *
+   * @param path The path to read.
+   * @returns A promise that resolves with the status of the path.
+   */
+  export function lstat(path: string): Promise<{ isSymlink: boolean }>
+
+  /**
    * Errors of Deno
    */
   export const errors: Record<string, Function>
