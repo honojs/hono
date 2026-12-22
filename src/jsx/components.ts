@@ -1,6 +1,6 @@
 import { raw } from '../helper/html'
 import type { HtmlEscapedCallback, HtmlEscapedString } from '../utils/html'
-import { HtmlEscapedCallbackPhase, resolveCallback } from '../utils/html'
+import { escapeToBuffer, HtmlEscapedCallbackPhase, resolveCallback } from '../utils/html'
 import type { Child, FC, PropsWithChildren } from './'
 import { jsx, Fragment, isUntrustedObject, renderChildren, renderUntrustedObject } from './base'
 import { DOM_RENDERER } from './constants'
@@ -63,7 +63,12 @@ export const ErrorBoundary: FC<
     children = [children]
   }
 
-  const nonce = useContext(StreamingContext)?.scriptNonce
+  let nonce = useContext(StreamingContext)?.scriptNonce
+  if (nonce) {
+    const buffer: [string] = ['']
+    escapeToBuffer(nonce, buffer)
+    nonce = buffer[0]
+  }
 
   let resume: ReturnType<typeof captureRenderContext> | undefined
   const getResume = () => (resume ||= captureRenderContext())
