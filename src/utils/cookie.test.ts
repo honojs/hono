@@ -325,6 +325,24 @@ describe('Parse cookie', () => {
       expect(cookie['session']).toBe(false)
     }
   })
+
+  it('Should return "false" for a signature spelled differently than serializeSigned() spells it', async () => {
+    const secret = 'secret ingredient'
+    const base64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+    const signature = decodeURIComponent(
+      (await serializeSigned('session', 'admin', secret)).split(';')[0].split('.').pop()!
+    )
+    const lastIndex = base64.indexOf(signature[42])
+    for (let i = 1; i < 4; i++) {
+      const variant = `${signature.slice(0, 42)}${base64[lastIndex + i]}=`
+      const cookieString = `session=admin.${encodeURIComponent(variant)}`
+      expect((await parseSigned(cookieString, secret))['session']).toBe(false)
+      expect((await parseSigned(cookieString, secret, 'session'))['session']).toBe(false)
+    }
+    const cookieString = `session=admin.${encodeURIComponent(signature)}`
+    expect((await parseSigned(cookieString, secret))['session']).toBe('admin')
+    expect((await parseSigned(cookieString, secret, 'session'))['session']).toBe('admin')
+  })
 })
 
 describe('Set cookie', () => {

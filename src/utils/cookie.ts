@@ -66,6 +66,9 @@ const verifySignature = async (
 ): Promise<boolean> => {
   try {
     const signatureBinStr = atob(base64Signature)
+    if (btoa(signatureBinStr) !== base64Signature) {
+      return false
+    }
     const signature = new Uint8Array(signatureBinStr.length)
     for (let i = 0, len = signatureBinStr.length; i < len; i++) {
       signature[i] = signatureBinStr.charCodeAt(i)
