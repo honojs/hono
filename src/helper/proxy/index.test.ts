@@ -1,5 +1,11 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { proxy } from '.'
 import { Hono } from '../../hono'
+
+const originalFetch = global.fetch
 
 describe('Proxy Middleware', () => {
   describe('proxy', () => {
@@ -416,6 +422,26 @@ describe('Proxy Middleware', () => {
       })
       expect(res.status).toBe(200)
       expect(await res.text()).toBe('custom fetch response. message:hi')
+    })
+  })
+
+  describe('proxy with the real fetch', () => {
+    it('keeps the body readable after a garbage collection', async () => {
+      global.fetch = originalFetch
+      const server = createServer((_, res) => res.end('rows'))
+      await new Promise<void>((resolve) => server.listen(0, resolve))
+      setFlagsFromString('--expose-gc')
+      const gc = runInNewContext('gc') as () => void
+      try {
+        const res = await proxy(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
+        for (let i = 0; i < 5; i++) {
+          gc()
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        expect(await res.text()).toBe('rows')
+      } finally {
+        server.close()
+      }
     })
   })
 })

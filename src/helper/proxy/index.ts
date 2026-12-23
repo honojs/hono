@@ -21,6 +21,8 @@ const hopByHopHeaders = [
 // https://datatracker.ietf.org/doc/html/rfc9110#section-5.6.2
 const ALLOWED_TOKEN_PATTERN = /^[!#$%&'*+\-.0-9A-Z^_`a-z|~]+$/
 
+const upstreamResponses = new WeakMap<Response, Response>()
+
 interface ProxyRequestInit extends Omit<RequestInit, 'headers'> {
   raw?: Request
   headers?:
@@ -203,9 +205,12 @@ export const proxy: ProxyFetch = async (input, proxyInit) => {
     resHeaders.delete('content-length')
   }
 
-  return new Response(res.body, {
+  const proxyRes = new Response(res.body, {
     status: res.status,
     statusText: res.statusText,
     headers: resHeaders,
   })
+  // undici cancels the body of a fetch Response when that Response is garbage collected
+  upstreamResponses.set(proxyRes, res)
+  return proxyRes
 }
