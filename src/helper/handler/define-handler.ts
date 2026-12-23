@@ -51,9 +51,15 @@ type AnyResponse = Response | TypedResponse<any, any, any>
  */
 type Validation<Value, T> =
   | (T & AnyStandardSchema)
-  // A callable schema (e.g. ArkType) is typed by this branch
+  // A callable schema (e.g. ArkType) matches this branch too, so `SchemaOr` types it by the schema
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   | ((value: Value, c: Context<any, any, any>) => T | Promise<T>)
+
+type SchemaOr<O, K extends PropertyKey, T> = K extends keyof O
+  ? O[K] extends AnyStandardSchema
+    ? O[K]
+    : T
+  : T
 
 type ResponseValidation<In, Out> =
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -217,14 +223,25 @@ export interface DefineHandler<E extends Env, P extends string> {
     // Not inferred without `response`, so the handler can return anything
     ResponseIn = unknown,
     ResponseOut = never,
+    O extends ValidatedHandlerOptions<
+      Param,
+      Query,
+      Header,
+      Cookie,
+      Form,
+      Json,
+      Body,
+      ResponseIn,
+      ResponseOut
+    > = {},
     T extends Targets = {
-      param: Param
-      query: Query
-      header: Header
-      cookie: Cookie
-      form: Form
-      json: Json
-      body: Body
+      param: SchemaOr<O, 'param', Param>
+      query: SchemaOr<O, 'query', Query>
+      header: SchemaOr<O, 'header', Header>
+      cookie: SchemaOr<O, 'cookie', Cookie>
+      form: SchemaOr<O, 'form', Form>
+      json: SchemaOr<O, 'json', Json>
+      body: SchemaOr<O, 'body', Body>
     },
   >(
     options: ValidatedHandlerOptions<
@@ -237,7 +254,9 @@ export interface DefineHandler<E extends Env, P extends string> {
       Body,
       ResponseIn,
       ResponseOut
-    >
+    > &
+      O &
+      Record<Exclude<keyof O, Target | 'response'>, never>
   ): <
     E2 extends Env = E,
     P2 extends string = P,
@@ -251,7 +270,7 @@ export interface DefineHandler<E extends Env, P extends string> {
         input: HandlerInput<T>
       ) => R,
     ]
-  ) => ValidatedHandler<E2, P2, T, ResponseOut, R>
+  ) => ValidatedHandler<E2, P2, T, SchemaOr<O, 'response', ResponseOut>, R>
 }
 
 const toResponse = (c: Context, result: unknown): Response | Promise<Response> => {
