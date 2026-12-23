@@ -426,22 +426,45 @@ describe('Proxy Middleware', () => {
   })
 
   describe('proxy with the real fetch', () => {
-    it('keeps the body readable after a garbage collection', async () => {
-      global.fetch = originalFetch
-      const server = createServer((_, res) => res.end('rows'))
-      await new Promise<void>((resolve) => server.listen(0, resolve))
-      setFlagsFromString('--expose-gc')
-      const gc = runInNewContext('gc') as () => void
-      try {
-        const res = await proxy(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
-        for (let i = 0; i < 5; i++) {
-          gc()
-          await new Promise((resolve) => setTimeout(resolve, 20))
-        }
-        expect(await res.text()).toBe('rows')
-      } finally {
-        server.close()
+    const server = createServer((_, res) => res.end('rows'))
+    let url: string
+    setFlagsFromString('--expose-gc')
+    const gc = runInNewContext('gc') as () => void
+    const collectGarbage = async () => {
+      for (let i = 0; i < 5; i++) {
+        gc()
+        await new Promise((resolve) => setTimeout(resolve, 20))
       }
+    }
+
+    beforeAll(async () => {
+      await new Promise<void>((resolve) => server.listen(0, resolve))
+      url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+    })
+    beforeEach(() => {
+      global.fetch = originalFetch
+    })
+    afterAll(() => {
+      server.close()
+    })
+
+    it('keeps the body readable after a garbage collection', async () => {
+      const res = await proxy(url)
+      await collectGarbage()
+      expect(await res.text()).toBe('rows')
+    })
+
+    it('keeps the body readable after a garbage collection when a middleware sets a header', async () => {
+      const app = new Hono()
+      app.use(async (c, next) => {
+        await next()
+        c.header('x-proxied', '1')
+      })
+      app.get('/', () => proxy(url))
+      const res = await app.request('/')
+      await collectGarbage()
+      expect(res.headers.get('x-proxied')).toBe('1')
+      expect(await res.text()).toBe('rows')
     })
   })
 })
