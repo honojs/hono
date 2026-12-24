@@ -106,8 +106,7 @@ describe('defineHandler', () => {
     })
 
     it('Should validate with a callable Standard Schema at runtime', async () => {
-      // A callable schema (e.g. ArkType) is validated through `~standard`,
-      // but its types come from the call signature
+      // A callable schema (e.g. ArkType) is validated through `~standard`
       const callable = Object.assign((value: unknown) => value as { id: string }, idSchema)
       const app = new Hono()
       app.get(
@@ -115,6 +114,22 @@ describe('defineHandler', () => {
         defineHandler({ param: callable })((_, { param }) => ({ id: param.id }))
       )
       expect((await app.request('/users/x')).status).toBe(400)
+      expect(await (await app.request('/users/1')).json()).toEqual({ id: '1' })
+    })
+
+    it('Should type a callable Standard Schema by its output, not by its call signature', async () => {
+      class Errors extends Array<string> {}
+      const callable = Object.assign((value: unknown) => value as { id: string } | Errors, idSchema)
+      const app = new Hono().get(
+        '/users/:id',
+        defineHandler({ param: callable, response: callable })((_, { param }) => {
+          expectTypeOf(param).toEqualTypeOf<{ id: string }>()
+          return { id: param.id }
+        })
+      )
+      const client = hc<typeof app>('http://localhost')
+      type Body = InferResponseType<(typeof client)['users'][':id']['$get']>
+      expectTypeOf<Body>().toEqualTypeOf<{ id: string }>()
       expect(await (await app.request('/users/1')).json()).toEqual({ id: '1' })
     })
 
