@@ -760,7 +760,7 @@ export const build = (context: Context, node: NodeObject, children?: Child[]): v
         }
         vChildren.push(child)
 
-        if (prevNode && !prevNode.s && !child.s) {
+        if (prevNode && (!prevNode.s || prevNode.nN !== child)) {
           for (let p = prevNode; p && !isNodeString(p); p = p.vC?.at(-1) as NodeObject) {
             p.nN = child
           }
@@ -768,7 +768,7 @@ export const build = (context: Context, node: NodeObject, children?: Child[]): v
         prevNode = child
       }
     }
-    if (prevNode && !prevNode.s) {
+    if (prevNode && (!prevNode.s || prevNode.nN !== node.nN)) {
       for (let p = prevNode; p && !isNodeString(p); p = p.vC?.at(-1) as NodeObject) {
         p.nN = node.nN
       }
