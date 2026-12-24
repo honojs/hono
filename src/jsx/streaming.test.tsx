@@ -1045,6 +1045,29 @@ d.replaceWith(c.content)
         '<h1>Hello from use()</h1>'
       )
     })
+
+    it('render an async child after use() resolves', async () => {
+      const promise = Promise.resolve('Hello')
+      const Comments = async () => <p>comments</p>
+      const Content = () => (
+        <article>
+          <h1>{use(promise)}</h1>
+          <Comments />
+        </article>
+      )
+
+      const str = await resolveCallback(
+        await (
+          <Suspense fallback={<p>Loading...</p>}>
+            <Content />
+          </Suspense>
+        ).toString(),
+        HtmlEscapedCallbackPhase.Stream,
+        false,
+        {}
+      )
+      expect(str).toEqual('<article><h1>Hello</h1><p>comments</p></article>')
+    })
   })
 
   it('should not throw ERR_INVALID_STATE when reader is cancelled during nested Suspense streaming', async () => {

@@ -13,7 +13,7 @@ let errorBoundaryCounter = 0
 
 export const childrenToString = async (children: Child[]): Promise<HtmlEscapedString[]> => {
   try {
-    return children.flat().map(resolveChildEarly) as HtmlEscapedString[]
+    return Promise.all(children.flat().map(resolveChildEarly))
   } catch (e) {
     if (e instanceof Promise) {
       // Capture before `await`: on the fallback path the render context is

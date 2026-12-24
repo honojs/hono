@@ -5,6 +5,7 @@ import { raw } from '../helper/html'
 import type { HtmlEscapedString } from '../utils/html'
 import { HtmlEscapedCallbackPhase, resolveCallback as rawResolveCallback } from '../utils/html'
 import { ErrorBoundary } from './components'
+import { use } from './hooks'
 import { Suspense, renderToReadableStream, StreamingContext } from './streaming'
 
 const unsafeHtml = '<img src=x onerror=alert(1)>'
@@ -839,6 +840,51 @@ d.replaceWith(c.content)
       suspenseCounter--
 
       expect(errors[0]).toEqual(new Error('Error'))
+    })
+  })
+
+  describe('use()', async () => {
+    const Content = ({ data, error }: { data: Promise<string>; error?: boolean }) => {
+      const Comments = async () => {
+        if (error) {
+          throw new Error('Error')
+        }
+        return <p>comments</p>
+      }
+      return (
+        <article>
+          <h1>{use(data)}</h1>
+          <Comments />
+        </article>
+      )
+    }
+
+    it('render an async child after use() resolves', async () => {
+      const html = (
+        <ErrorBoundary fallback={<Fallback />}>
+          <Content data={Promise.resolve('Hello')} />
+        </ErrorBoundary>
+      )
+
+      expect((await resolveCallback(await html.toString())).toString()).toEqual(
+        '<article><h1>Hello</h1><p>comments</p></article>'
+      )
+
+      suspenseCounter--
+    })
+
+    it('catch an error of an async child after use() resolves', async () => {
+      const html = (
+        <ErrorBoundary fallback={<Fallback />}>
+          <Content data={Promise.resolve('Hello')} error={true} />
+        </ErrorBoundary>
+      )
+
+      expect((await resolveCallback(await html.toString())).toString()).toEqual(
+        '<div>Out Of Service</div>'
+      )
+
+      suspenseCounter--
     })
   })
 
