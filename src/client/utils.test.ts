@@ -306,6 +306,10 @@ describe('parseResponse', async () => {
     .get('/200-explicit', (c) => c.text('OK', 200))
     .get('/404', (c) => c.text('404 Not Found', 404))
     .get('/500', (c) => c.text('500 Internal Server Error', 500))
+    .get('/500-json', (c) => c.json({ error: 'error' }, 500))
+    .get('/502-invalid-json', (c) =>
+      c.body('<html>502 Bad Gateway</html>', 502, { 'Content-Type': 'application/json' })
+    )
     .get('/raw', (c) => {
       c.header('content-type', '')
       return c.body('hello')
@@ -354,6 +358,15 @@ describe('parseResponse', async () => {
     }),
     http.get('http://localhost/500', () => {
       return HttpResponse.text('500 Internal Server Error', { status: 500 })
+    }),
+    http.get('http://localhost/500-json', () => {
+      return HttpResponse.json({ error: 'error' }, { status: 500 })
+    }),
+    http.get('http://localhost/502-invalid-json', () => {
+      return HttpResponse.text('<html>502 Bad Gateway</html>', {
+        status: 502,
+        headers: { 'content-type': 'application/json' },
+      })
     }),
     http.get('http://localhost/raw', () => {
       return HttpResponse.text('hello', {
@@ -415,6 +428,20 @@ describe('parseResponse', async () => {
     }),
     it('should throw error when the response is not ok', async () => {
       await expect(parseResponse(client['404'].$get())).rejects.toThrowError('404 Not Found')
+    }),
+    it('should keep the parsed json body of an error response', async () => {
+      await expect(parseResponse(client['500-json'].$get())).rejects.toMatchObject({
+        name: 'DetailedError',
+        statusCode: 500,
+        detail: { data: { error: 'error' } },
+      })
+    }),
+    it('should keep the status of an error response with an invalid json body', async () => {
+      await expect(parseResponse(client['502-invalid-json'].$get())).rejects.toMatchObject({
+        name: 'DetailedError',
+        statusCode: 502,
+        detail: { data: '<html>502 Bad Gateway</html>' },
+      })
     }),
     it('should parse as text for raw responses without content-type header', async () => {
       const result = await parseResponse(client.raw.$get())
