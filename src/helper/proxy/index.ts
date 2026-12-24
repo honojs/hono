@@ -203,8 +203,7 @@ export const proxy: ProxyFetch = async (input, proxyInit) => {
     resHeaders.delete('content-length')
   }
 
-  // lock the body, because undici cancels an unlocked body when its fetch Response is garbage collected
-  return new Response(res.body?.pipeThrough(new TransformStream()), {
+  return new Response(res.body, {
     status: res.status,
     statusText: res.statusText,
     headers: resHeaders,
