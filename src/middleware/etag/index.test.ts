@@ -1,4 +1,5 @@
 import { RETAINED_304_HEADERS, etag } from '.'
+import { streamSSE } from '../../helper/streaming'
 import { Hono } from '../../hono'
 
 const createPatternedBody = (length: number) => {
@@ -470,6 +471,26 @@ describe('Etag Middleware', () => {
       expect(res.status).toBe(200)
       expect(res.headers.get('ETag')).toBeNull()
     })
+  })
+
+  it('Should not wait for the end of server-sent events', async () => {
+    const app = new Hono()
+    app.use('/etag/*', etag())
+    app.get('/etag/sse', (c) =>
+      streamSSE(c, async (stream) => {
+        await stream.writeSSE({ data: 'hello' })
+        await new Promise<void>((resolve) => stream.onAbort(resolve))
+      })
+    )
+
+    const res = await app.request('http://localhost/etag/sse')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('ETag')).toBeNull()
+
+    const reader = res.body!.getReader()
+    const { value } = await reader.read()
+    expect(new TextDecoder().decode(value)).toBe('data: hello\n\n')
+    await reader.cancel()
   })
 
   it('Should cancel the discarded body on 304', async () => {
