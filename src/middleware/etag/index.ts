@@ -98,7 +98,7 @@ export const etag = (options?: ETagOptions): MiddlewareHandler => {
     let etag = res.headers.get('ETag')
 
     if (!etag) {
-      if (!generator) {
+      if (!generator || /^text\/event-stream/i.test(res.headers.get('Content-Type') ?? '')) {
         return
       }
       const hash = await generateDigest(
