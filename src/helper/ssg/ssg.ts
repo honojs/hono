@@ -1,6 +1,8 @@
 import { replaceUrlParam } from '../../client/utils'
 import type { Hono } from '../../hono'
-import type { Env, Schema } from '../../types'
+import { HonoBase } from '../../hono-base'
+import { TrieRouter } from '../../router/trie-router'
+import type { Env, H, RouterRoute, Schema } from '../../types'
 import { createPool } from '../../utils/concurrent'
 import { getExtension } from '../../utils/mime'
 import type { AddedSSGDataRequest, SSGParams } from './middleware'
@@ -12,6 +14,7 @@ import {
   filterStaticGenerateRoutes,
   isDynamicRoute,
   joinPaths,
+  removeParamRegExp,
 } from './utils'
 
 const DEFAULT_CONCURRENCY = 2 // default concurrency for ssg
@@ -200,6 +203,20 @@ export interface ToSSGOptions {
   plugins?: SSGPlugin[]
 }
 
+const createGetInfoApp = <E extends Env, S extends Schema, BasePath extends string>(
+  app: Hono<E, S, BasePath>,
+  targetPath: string,
+  path: string
+): HonoBase<E> => {
+  const router = new TrieRouter<[H, RouterRoute]>()
+  for (const route of app.routes) {
+    router.add(route.method, route.path === targetPath ? path : route.path, [route.handler, route])
+  }
+  const getInfoApp = new HonoBase<E>({ router, getPath: app.getPath })
+  getInfoApp.onError(app['errorHandler'])
+  return getInfoApp
+}
+
 /**
  * @experimental
  * `fetchRoutesContent` is an experimental feature.
@@ -227,7 +244,9 @@ export const fetchRoutesContent = function* <
 
   for (const route of filterStaticGenerateRoutes(app)) {
     // GET Route Info
-    const thisRouteBaseURL = new URL(route.path, baseURL).toString()
+    const path = removeParamRegExp(route.path)
+    const getInfoApp = path === route.path ? app : createGetInfoApp(app, route.path, path)
+    const thisRouteBaseURL = new URL(path, baseURL).toString()
 
     let forGetInfoURLRequest = new Request(thisRouteBaseURL) as AddedSSGDataRequest
 
@@ -243,10 +262,10 @@ export const fetchRoutesContent = function* <
           forGetInfoURLRequest = maybeRequest as unknown as AddedSSGDataRequest
         }
 
-        await pool.run(() => app.fetch(forGetInfoURLRequest, { [SSG_CONTEXT]: true }))
+        await pool.run(() => getInfoApp.fetch(forGetInfoURLRequest, { [SSG_CONTEXT]: true }))
 
         if (!forGetInfoURLRequest.ssgParams) {
-          if (isDynamicRoute(route.path)) {
+          if (isDynamicRoute(path)) {
             resolveGetInfo(undefined)
             return
           }
@@ -264,7 +283,7 @@ export const fetchRoutesContent = function* <
               // eslint-disable-next-line no-async-promise-executor
               yield new Promise(async (resolveReq, rejectReq) => {
                 try {
-                  const replacedUrlParam = replaceUrlParam(route.path, param)
+                  const replacedUrlParam = replaceUrlParam(path, param)
                   let response = await pool.run(() =>
                     app.request(replacedUrlParam, requestInit, {
                       [SSG_CONTEXT]: true,

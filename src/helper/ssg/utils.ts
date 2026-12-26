@@ -79,6 +79,10 @@ export const isDynamicRoute = (path: string): boolean => {
   return path.split('/').some((segment) => segment.startsWith(':') || segment.includes('*'))
 }
 
+export const removeParamRegExp = (path: string): string => {
+  return path.replace(/(\/:[^/{}]+)\{(?:\{[\d,]+\}|[^}])+\}/g, '$1')
+}
+
 const toSegments = (path: string): string[] => (path === '' ? [] : path.split('/'))
 
 const getPathRoot = (path: string): string => {
