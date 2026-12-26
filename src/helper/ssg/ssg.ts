@@ -410,6 +410,9 @@ export const toSSG: ToSSGInterface = async (app, fs, options) => {
   }
   try {
     const outputDir = options?.dir ?? DEFAULT_OUTPUT_DIR
+    if (/^[\\/]+$/.test(outputDir)) {
+      throw new Error('The root directory cannot be used as the output directory')
+    }
     const concurrency = options?.concurrency ?? DEFAULT_CONCURRENCY
 
     const combinedBeforeRequestHook = combineBeforeRequestHooks(
