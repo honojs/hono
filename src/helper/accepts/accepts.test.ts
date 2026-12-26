@@ -304,6 +304,31 @@ describe('Usage', () => {
     expect(await res.text()).toBe(expected)
   })
 
+  test.each([
+    ['text/html;q=0, */*;q=0.5', 'application/json'],
+    ['*/*, TEXT/HTML;q=0', 'application/json'],
+    ['text/*;q=0, */*;q=0.5', 'application/json'],
+    ['text/html;q=0, application/json;q=0, */*;q=0.5', 'image/png'],
+    ['text/html;q=0, application/*;q=0, image/*;q=0, */*;q=0.5', 'text/html'],
+    ['application/json;q=0, */*;q=0.5', 'text/html'],
+    ['text/html;q=0, */*;q=0', 'text/html'],
+    ['text/html;q=0', 'text/html'],
+  ])('negotiates %s when the default is text/html', async (header, expected) => {
+    const app = new Hono()
+    app.get('/', (c) =>
+      c.text(
+        accepts(c, {
+          header: 'Accept',
+          supports: ['text/html', 'application/json', 'image/png'],
+          default: 'text/html',
+        })
+      )
+    )
+
+    const res = await app.request('/', { headers: { Accept: header } })
+    expect(await res.text()).toBe(expected)
+  })
+
   test('a subtype wildcard can still select another supported type after an exact rejection', async () => {
     const app = new Hono()
     app.get('/', (c) =>

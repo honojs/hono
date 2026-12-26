@@ -80,6 +80,13 @@ export const defaultMatch = (accepts: Accept[], config: acceptsConfig): string =
       return matched
     }
   }
+
+  const isRejected = (type: string) =>
+    accepts.some((accept) => accept.q === 0 && matchType(accept.type, type))
+  const allowsAnyType = sortedAccepts.some((accept) => getSpecificity(accept.type) === 1)
+  if (allowsAnyType && isRejected(defaultSupport)) {
+    return supports.find((supported) => !isRejected(supported)) ?? defaultSupport
+  }
   return defaultSupport
 }
 
