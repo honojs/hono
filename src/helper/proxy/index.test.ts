@@ -1,5 +1,11 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { proxy } from '.'
 import { Hono } from '../../hono'
+
+const originalFetch = global.fetch
 
 describe('Proxy Middleware', () => {
   describe('proxy', () => {
@@ -416,6 +422,49 @@ describe('Proxy Middleware', () => {
       })
       expect(res.status).toBe(200)
       expect(await res.text()).toBe('custom fetch response. message:hi')
+    })
+  })
+
+  describe('proxy with the real fetch', () => {
+    const server = createServer((_, res) => res.end('rows'))
+    let url: string
+    setFlagsFromString('--expose-gc')
+    const gc = runInNewContext('gc') as () => void
+    const collectGarbage = async () => {
+      for (let i = 0; i < 5; i++) {
+        gc()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+    }
+
+    beforeAll(async () => {
+      await new Promise<void>((resolve) => server.listen(0, resolve))
+      url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+    })
+    beforeEach(() => {
+      global.fetch = originalFetch
+    })
+    afterAll(() => {
+      server.close()
+    })
+
+    it('keeps the body readable after a garbage collection', async () => {
+      const res = await proxy(url)
+      await collectGarbage()
+      expect(await res.text()).toBe('rows')
+    })
+
+    it('keeps the body readable after a garbage collection when a middleware sets a header', async () => {
+      const app = new Hono()
+      app.use(async (c, next) => {
+        await next()
+        c.header('x-proxied', '1')
+      })
+      app.get('/', () => proxy(url))
+      const res = await app.request('/')
+      await collectGarbage()
+      expect(res.headers.get('x-proxied')).toBe('1')
+      expect(await res.text()).toBe('rows')
     })
   })
 })
