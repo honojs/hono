@@ -202,6 +202,21 @@ describe('toSSG function', () => {
     expect(fsMock.mkdir).not.toHaveBeenCalledWith('', expect.anything())
   })
 
+  it.each(['/', '//', '\\'])('Should reject the root directory %s as dir', async (dir) => {
+    const fetchSpy = vi.spyOn(app, 'fetch')
+
+    const result = await toSSG(app, fsMock, { dir })
+
+    expect(result).toStrictEqual({
+      success: false,
+      files: [],
+      error: new Error('The root directory cannot be used as the output directory'),
+    })
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(fsMock.mkdir).not.toHaveBeenCalled()
+    expect(fsMock.writeFile).not.toHaveBeenCalled()
+  })
+
   it('Should reject absolute Windows paths when dir is the current directory', async () => {
     const app = new Hono()
     app.get(
