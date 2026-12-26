@@ -149,7 +149,7 @@ import { serveStatic } from '@hono/bun'
   app.all('/itty-router/*', mount(ittyRouter.handle))
   ```
 
-- HonoRequest - `req.matchedRoutes` and `req.routePath` are obsolete. Use `matchedRoutes()` and `routePath()` in `hono/route` instead.
+- HonoRequest - `req.matchedRoutes` and `req.routePath` are obsolete. Use `matchedRoutes()` and `routePath()` in `hono/route` instead. Note that since v5, `c.req.routeIndex` goes back to the route of the middleware after `await next()`. So `routePath(c)` there returns the path of the middleware itself, not of the route that responded. `routePath(c, -1)` returns the path of the last matched route, which can be a catch-all such as `/*` that did not respond.
 - Bearer Auth Middleware - `noAuthenticationHeaderMessage`, `invalidAuthenticationHeaderMessage`, and `invalidTokenMessage` are obsolete. Use `noAuthenticationHeader.message`, `invalidAuthenticationHeader.message`, and `invalidToken.message` instead.
 - Serve Static Middleware - the `pathResolve` option is removed. It was no longer used.
 - SSG Helper - `SSG_DISABLED_RESPONSE` is obsolete. Use `X_HONO_DISABLE_SSG_HEADER_KEY` instead.

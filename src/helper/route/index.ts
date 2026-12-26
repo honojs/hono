@@ -23,7 +23,7 @@ import { getPattern, splitRoutingPath } from '../../utils/url'
  *       path,
  *       ' '.repeat(Math.max(10 - path.length, 0)),
  *       name,
- *       i === c.req.routeIndex ? '<- respond from here' : ''
+ *       i === c.req.routeIndex ? '<- this middleware' : ''
  *     )
  *   })
  * })
@@ -45,7 +45,7 @@ export const matchedRoutes = (c: Context): RouterRoute[] =>
  * import { routePath } from 'hono/route'
  *
  * app.use('*', (c, next) => {
- *   console.log(routePath(c)) // '*'
+ *   console.log(routePath(c)) // '/*'
  *   console.log(routePath(c, -1)) // '/posts/:id'
  *   return next()
  * })
