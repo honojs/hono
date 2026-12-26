@@ -464,6 +464,32 @@ describe('EventProcessor.createRequest', () => {
     expect(request.headers.get('x-forwarded-for')).toEqual('203.0.113.1, 203.0.113.10')
   })
 
+  it('Should join repeated header values with a comma, and only Cookie with a semicolon, for ALB events', () => {
+    const event: LambdaEvent = {
+      httpMethod: 'GET',
+      path: '/my/path',
+      multiValueHeaders: {
+        host: ['example.test'],
+        accept: ['text/html', 'application/json'],
+        'x-forwarded-for': ['203.0.113.1', '203.0.113.10'],
+        'x-city': ['Paris', '炎'],
+        Cookie: ['a=1', 'b=2'],
+      },
+      body: null,
+      isBase64Encoded: false,
+      requestContext: {
+        elb: { targetGroupArn: 'arn:aws:elasticloadbalancing:...' },
+      },
+    }
+
+    const { headers } = getProcessor(event).createRequest(event)
+
+    expect(headers.get('accept')).toBe('text/html, application/json')
+    expect(headers.get('x-forwarded-for')).toBe('203.0.113.1, 203.0.113.10')
+    expect(headers.get('x-city')).toBe(`Paris, ${encodeURIComponent('炎')}`)
+    expect(headers.get('cookie')).toBe('a=1; b=2')
+  })
+
   describe('non-ASCII header value processing', () => {
     it('Should encode non-ASCII header values with encodeURIComponent', async () => {
       const event: LambdaEvent = {

@@ -524,8 +524,8 @@ export class ALBProcessor extends EventProcessor<ALBProxyEvent> {
       for (const [key, values] of Object.entries(event.multiValueHeaders)) {
         if (values && Array.isArray(values)) {
           // https://www.rfc-editor.org/rfc/rfc9110.html#name-common-rules-for-defining-f
-          const sanitizedValue = sanitizeHeaderValue(values.join('; '))
-          headers.set(key, sanitizedValue)
+          const separator = key.toLowerCase() === 'cookie' ? '; ' : ', '
+          headers.set(key, values.map(sanitizeHeaderValue).join(separator))
         }
       }
     } else {
