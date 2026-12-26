@@ -154,6 +154,41 @@ describe('Resolve trailing slash', () => {
     })
   })
 
+  describe.each([{ alwaysRedirect: false }, { alwaysRedirect: true }])(
+    'trimTrailingSlash middleware with multiple trailing slashes and %o',
+    (options) => {
+      const app = new Hono()
+      app.use(trimTrailingSlash(options))
+      app.get('/', (c) => c.text('ok'))
+      app.get('/foo', (c) => c.text('ok'))
+
+      it.each([
+        ['/foo//', '/foo'],
+        ['/foo///?a=1&b=/', '/foo?a=1&b=/'],
+        ['/foo//bar//', '/foo//bar'],
+        ['//', '/'],
+        ['///?a=1', '/?a=1'],
+        ['//example.com//', '//example.com'],
+      ])('should redirect %s to %s at once', async (from, to) => {
+        for (const method of ['GET', 'HEAD']) {
+          const res = await app.request(`http://localhost${from}`, { method })
+          expect(res.status).toBe(301)
+          expect(res.headers.get('location')).toBe(`http://localhost${to}`)
+          const next = await app.request(res.headers.get('location')!, { method })
+          expect(next.status).not.toBe(301)
+        }
+      })
+
+      it('should not be slow with many slashes in the middle of the path', async () => {
+        const path = '/foo' + '/'.repeat(100000) + 'a'
+        const start = performance.now()
+        const res = await app.request(`http://localhost${path}/`)
+        expect(res.headers.get('location')).toBe(`http://localhost${path}`)
+        expect(performance.now() - start).toBeLessThan(1000)
+      })
+    }
+  )
+
   describe('appendTrailingSlash middleware', () => {
     const app = new Hono({ strict: true })
     app.use('*', appendTrailingSlash())
