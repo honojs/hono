@@ -3,6 +3,14 @@
  * Stream utility.
  */
 
+const callListener = (listener: () => void | Promise<void>): void => {
+  try {
+    void Promise.resolve(listener()).catch(() => {})
+  } catch {
+    // Ignore synchronous listener errors.
+  }
+}
+
 export class StreamingApi {
   private writer: WritableStreamDefaultWriter<Uint8Array>
   private encoder: TextEncoder
@@ -85,7 +93,11 @@ export class StreamingApi {
   }
 
   onAbort(listener: () => void | Promise<void>) {
-    this.abortSubscribers.push(listener)
+    if (this.aborted) {
+      callListener(listener)
+    } else {
+      this.abortSubscribers.push(listener)
+    }
   }
 
   /**
@@ -95,13 +107,7 @@ export class StreamingApi {
   abort() {
     if (!this.aborted) {
       this.aborted = true
-      this.abortSubscribers.forEach((subscriber) => {
-        try {
-          void Promise.resolve(subscriber()).catch(() => {})
-        } catch {
-          // Ignore synchronous listener errors.
-        }
-      })
+      this.abortSubscribers.forEach(callListener)
     }
   }
 }
