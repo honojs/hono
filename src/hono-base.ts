@@ -338,6 +338,14 @@ class Hono<
     return this.errorHandler(error, c)
   }
 
+  async #resolveEmpty(c: Context<E>): Promise<Response> {
+    try {
+      return c.finalized ? c.res : await this.#notFoundHandler(c)
+    } catch (err) {
+      return this.#handleError(err, c)
+    }
+  }
+
   #dispatch(
     request: Request,
     executionCtx: ExecutionContext | FetchEventLike | undefined,
@@ -378,12 +386,10 @@ class Hono<
       }
 
       return res instanceof Promise
-        ? res
-            .then(
-              (resolved: Response | undefined) =>
-                resolved || (c.finalized ? c.res : this.#notFoundHandler(c))
-            )
-            .catch((err: unknown) => this.#handleError(err, c))
+        ? res.then(
+            (resolved: Response | undefined) => resolved || this.#resolveEmpty(c),
+            (err: unknown) => this.#handleError(err, c)
+          )
         : (res ?? this.#notFoundHandler(c))
     }
 

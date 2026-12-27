@@ -1562,6 +1562,20 @@ describe('Error handle', () => {
     expect(await res.text()).toBe('Not Found error')
   })
 
+  it('Should handle a rejection from an async notFound after an async handler', async () => {
+    const app = new Hono()
+    app.get('/', async () => undefined as unknown as Response)
+    app.notFound(async () => {
+      throw new Error('Not Found error')
+    })
+    app.onError((error, c) => c.text(error.message, 500))
+
+    const res = await app.request('/')
+
+    expect(res.status).toBe(500)
+    expect(await res.text()).toBe('Not Found error')
+  })
+
   it('Should set c.error when notFound throws with no matched route', async () => {
     const app = new Hono()
     const error = new Error('This is Error')
