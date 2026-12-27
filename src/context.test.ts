@@ -514,6 +514,29 @@ describe('Context header', () => {
     expect(c.res.headers.get('X-Custom')).toBe('Message')
   })
 
+  it('Should re-create the response only once for several c.header() calls', () => {
+    c.res = makeResponseHeaderImmutable(new Response('bar'))
+    c.header('X-Custom-1', '1')
+    const res = c.res
+    c.header('X-Custom-2', '2')
+    c.header('X-Custom-3', '3')
+    expect(c.res).toBe(res)
+    expect(c.res.headers.get('X-Custom-1')).toBe('1')
+    expect(c.res.headers.get('X-Custom-2')).toBe('2')
+    expect(c.res.headers.get('X-Custom-3')).toBe('3')
+  })
+
+  it('Should be able to set headers after c.res is replaced with Response.redirect()', () => {
+    c.res = new Response('bar')
+    c.header('X-Custom', 'before')
+    c.res = undefined
+    c.res = Response.redirect('https://example.com/')
+    c.header('X-Custom', 'after')
+    expect(c.res.status).toBe(302)
+    expect(c.res.headers.get('Location')).toBe('https://example.com/')
+    expect(c.res.headers.get('X-Custom')).toBe('after')
+  })
+
   it('Should be able to set headers after the response body is consumed', async () => {
     c.res = new Response('bar')
     expect(await c.res.text()).toBe('bar')

@@ -387,6 +387,7 @@ export class Context<
   #status: StatusCode | undefined
   #executionCtx: FetchEventLike | ExecutionContext | undefined
   #res: Response | undefined
+  #resHeadersMutable: boolean = false
   #layout: Layout<PropsForRenderer & { Layout: Layout }> | undefined
   #renderer: Renderer | undefined
   #notFoundHandler: NotFoundHandler<E> | undefined
@@ -483,6 +484,7 @@ export class Context<
       }
     }
     this.#res = _res
+    this.#resHeadersMutable = false
     this.finalized = true
   }
 
@@ -576,8 +578,9 @@ export class Context<
   get header(): SetHeaders {
     return (name, value, options): void => {
       // a consumed body can't be passed to a new Response
-      if (this.finalized && !(this.#res as Response).bodyUsed) {
+      if (this.finalized && !this.#resHeadersMutable && !(this.#res as Response).bodyUsed) {
         this.#res = createResponseInstance((this.#res as Response).body, this.#res)
+        this.#resHeadersMutable = true
       }
       const headers = this.#res ? this.#res.headers : (this.#preparedHeaders ??= new Headers())
       if (value === undefined) {
