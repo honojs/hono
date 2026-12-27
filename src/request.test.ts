@@ -891,3 +891,32 @@ describe('Body cache built from text', () => {
     expect(new TextDecoder().decode(await req.arrayBuffer())).toBe('こんにちは')
   })
 })
+
+describe('Read the body again after json() fails', () => {
+  test('arrayBuffer() returns the original bytes', async () => {
+    const binary = new Uint8Array([0x89, 0x50, 0xff, 0x00])
+    const req = new HonoRequest(
+      new Request('http://localhost', {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/png' },
+        body: binary,
+      })
+    )
+    await expect(req.json()).rejects.toThrow(SyntaxError)
+    expect(new Uint8Array(await req.arrayBuffer())).toEqual(binary)
+  })
+
+  test('formData() returns the field and the original bytes of the file', async () => {
+    const binary = new Uint8Array([0x89, 0x50, 0xff])
+    const data = new FormData()
+    data.append('name', 'hono')
+    data.append('file', new File([binary], 'image.png', { type: 'image/png' }))
+    const req = new HonoRequest(new Request('http://localhost', { method: 'POST', body: data }))
+    await expect(req.json()).rejects.toThrow(SyntaxError)
+
+    const formData = await req.formData()
+    expect(formData.get('name')).toBe('hono')
+    const file = formData.get('file') as File
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(binary)
+  })
+})
