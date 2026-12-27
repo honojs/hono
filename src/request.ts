@@ -217,7 +217,7 @@ export class HonoRequest<P extends string = '/', I extends Input['out'] = {}> {
     return parseBody(this, options)
   }
 
-  #cachedBody = <K extends Exclude<keyof Body, 'json'>>(key: K): Promise<Body[K]> => {
+  #cachedBody<K extends Exclude<keyof Body, 'json'>>(key: K): Promise<Body[K]> {
     const { bodyCache, raw } = this
     const cached = bodyCache[key]
     if (cached) {
