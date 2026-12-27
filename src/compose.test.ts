@@ -302,6 +302,26 @@ describe('compose with non-Error throws', () => {
   })
 })
 
+describe('compose with error rejected from next()', () => {
+  it('Should restore routeIndex', async () => {
+    const error = new ExpectedError()
+    let routeIndex: number | undefined
+
+    const composed = compose([
+      buildMiddlewareTuple(async (c: Context, next: Next) => {
+        await expect(next()).rejects.toBe(error)
+        routeIndex = c.req.routeIndex
+      }),
+      buildMiddlewareTuple(() => {
+        throw error
+      }),
+    ])
+    await composed(new Context(new Request('http://localhost/')))
+
+    expect(routeIndex).toBe(0)
+  })
+})
+
 describe('compose with Context - 500 error', () => {
   const middleware: MiddlewareTuple[] = []
 

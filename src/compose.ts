@@ -51,9 +51,13 @@ export const compose = <E extends Env = Env>(
 
       if (handler) {
         try {
-          res = await handler(context, () => {
+          res = await handler(context, async () => {
             const routeIndex = context.req.routeIndex
-            return dispatch(i + 1).finally(() => (context.req.routeIndex = routeIndex))
+            try {
+              return await dispatch(i + 1)
+            } finally {
+              context.req.routeIndex = routeIndex
+            }
           })
         } catch (err) {
           if (onError) {
