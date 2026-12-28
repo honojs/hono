@@ -11,6 +11,11 @@ export type ParamAssocArray = [string, number][]
 export interface Context {
   varIndex: number
 }
+export interface Captures {
+  count: number
+  handlers: number[]
+  params: number[]
+}
 
 const regExpMetaChars = new Set('.\\+*[^]$()')
 
@@ -154,35 +159,31 @@ export class Node {
     node.#index = index
   }
 
-  buildRegExpStr(): string {
-    const childKeys = Object.keys(this.#children).sort(compareKey)
-
-    const strList = childKeys
-      .map((k) => {
-        const c = this.#children[k]
-        const childStr = c.buildRegExpStr()
-        // an empty childStr means a static-only branch, which is handled by staticMap
-        return childStr === ''
-          ? ''
-          : (typeof c.#varIndex === 'number'
-              ? `(${k})@${c.#varIndex}`
-              : regExpMetaChars.has(k)
-                ? `\\${k}`
-                : k) + childStr
-      })
-      .filter(Boolean)
+  buildRegExpStr(captures: Captures): string {
+    const strList: string[] = []
 
     if (typeof this.#index === 'number' && this.#index !== -1) {
-      strList.unshift(`#${this.#index}`)
+      captures.handlers[++captures.count] = this.#index
+      strList.push('$()')
     }
 
-    if (strList.length === 0) {
-      return ''
-    }
-    if (strList.length === 1) {
-      return strList[0]
+    for (const k of Object.keys(this.#children).sort(compareKey)) {
+      const c = this.#children[k]
+      const count = captures.count
+      if (c.#varIndex !== undefined) {
+        captures.params[c.#varIndex] = ++captures.count
+      }
+      const childStr = c.buildRegExpStr(captures)
+      // an empty childStr means a static-only branch, which is handled by staticMap
+      if (childStr === '') {
+        captures.count = count
+      } else {
+        strList.push(
+          (c.#varIndex !== undefined ? `(${k})` : regExpMetaChars.has(k) ? `\\${k}` : k) + childStr
+        )
+      }
     }
 
-    return '(?:' + strList.join('|') + ')'
+    return strList.length > 1 ? '(?:' + strList.join('|') + ')' : strList[0] || ''
   }
 }

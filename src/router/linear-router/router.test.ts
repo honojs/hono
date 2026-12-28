@@ -23,6 +23,7 @@ describe('LinearRouter', () => {
           'Trailing wildcard after a middle wildcard > GET /acme/x/y with a named parameter',
           'Complex > Parameter with {.*} regexp',
           'Path segment equal to a pattern token > Named parameter with a trailing wildcard',
+          'Path including @ or # followed by digits > Should match the parameter pattern report.*$',
           'Wildcard route /v1/*/:id/* with a parameter route',
           'Wildcard route /v1/:first/*/:last/* with a parameter route',
         ],

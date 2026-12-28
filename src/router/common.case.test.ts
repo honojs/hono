@@ -1677,6 +1677,33 @@ export const runTest = ({
       })
     })
 
+    describe('Path including @ or # followed by digits', () => {
+      it.each(['/@0', '/#0'])('Should match %s literally', (prefix) => {
+        router.add('GET', `${prefix}/:id`, 'marker')
+        router.add('GET', '/users/:id', 'user')
+
+        let res = match('GET', `${prefix}/alice`)
+        expect(res).toEqual([{ handler: 'marker', params: { id: 'alice' } }])
+        res = match('GET', '/users/bob')
+        expect(res).toEqual([{ handler: 'user', params: { id: 'bob' } }])
+      })
+
+      it.each([
+        ['foo@0bar', 'foo@0bar'],
+        ['foo|#1', '#1'],
+        ['report.*$', 'report.pdf'],
+      ])('Should match the parameter pattern %s', (pattern, value) => {
+        router.add('GET', '/admin/:id', 'admin')
+        router.add('GET', `/public/:x{${pattern}}`, 'public')
+
+        let res = match('GET', `/public/${value}`)
+        expect(res).toEqual([{ handler: 'public', params: { x: value } }])
+        res = match('GET', '/admin/1')
+        expect(res).toEqual([{ handler: 'admin', params: { id: '1' } }])
+        expect(match('GET', '/public/')).toEqual([])
+      })
+    })
+
     describe('Unknown method', () => {
       beforeEach(() => {
         router.add('GET', '/', 'index')
