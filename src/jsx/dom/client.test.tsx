@@ -1,6 +1,6 @@
 /** @jsxImportSource ../ */
 import { JSDOM } from 'jsdom'
-import { render, useEffect, useLayoutEffect, useState } from '.'
+import { createPortal, render, useEffect, useLayoutEffect, useState } from '.'
 import { signal } from '../signal'
 import DefaultExport, { createRoot, hydrateRoot } from './client'
 import type { HydrateAdopt } from './client'
@@ -347,6 +347,25 @@ describe('hydrateRoot with experimental_adopt', () => {
     ])
     expect(adopt.adoptElement.mock.calls.map(([, tag]) => tag)).toEqual(['p', 'i'])
     expect(adopt.adoptText).not.toHaveBeenCalled()
+  })
+
+  it('should not ask for the container of a portal', () => {
+    setup('<p></p>')
+    const portal = document.createElement('div')
+    const adopt = adoptInOrder()
+    hydrateRoot(
+      rootElement,
+      <>
+        {createPortal(<b></b>, portal)}
+        <p></p>
+      </>,
+      { experimental_adopt: adopt }
+    )
+    expect(portal.innerHTML).toBe('<b></b>')
+    expect(adopt.adoptElement.mock.calls.map(([parent, tag]) => [parent, tag])).toEqual([
+      [portal, 'b'],
+      [rootElement, 'p'],
+    ])
   })
 
   it('should not be used after an error', () => {
