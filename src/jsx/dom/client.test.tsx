@@ -1,6 +1,6 @@
 /** @jsxImportSource ../ */
 import { JSDOM } from 'jsdom'
-import { render, useEffect, useLayoutEffect, useState } from '.'
+import { createPortal, render, useEffect, useLayoutEffect, useState } from '.'
 import { signal } from '../signal'
 import DefaultExport, { createRoot, hydrateRoot } from './client'
 import type { HydrateRootOptions, RootOptions } from './client'
@@ -194,6 +194,27 @@ describe('hydrateRoot with adoptText and adoptElement', () => {
     expect(rootElement.innerHTML).toBe('<p>serverclient</p><b>new</b>')
   })
 
+  it('should keep a new node where adoptElement() inserted it', () => {
+    setup('<p></p><i></i>')
+    const adopt = adoptInOrder()
+    hydrateRoot(
+      rootElement,
+      <>
+        <p></p>
+        <b></b>
+        <i></i>
+      </>,
+      {
+        ...adopt,
+        adoptElement: (parent, tag, props) =>
+          tag === 'b'
+            ? { element: parent.insertBefore(document.createElement('b'), query('i')) }
+            : adopt.adoptElement(parent, tag, props),
+      }
+    )
+    expect(rootElement.innerHTML).toBe('<p></p><b></b><i></i>')
+  })
+
   it('should write only the props that are not applied', () => {
     setup('<input class="server">')
     const input = query<HTMLInputElement>('input')
@@ -343,6 +364,25 @@ describe('hydrateRoot with adoptText and adoptElement', () => {
     ])
     expect(adopt.adoptElement.mock.calls.map(([, tag]) => tag)).toEqual(['p', 'i'])
     expect(adopt.adoptText).not.toHaveBeenCalled()
+  })
+
+  it('should ask for the children of a portal, but not for the portal itself', () => {
+    setup('<p></p>')
+    const portal = document.createElement('div')
+    const adopt = adoptInOrder()
+    hydrateRoot(
+      rootElement,
+      <>
+        {createPortal(<b></b>, portal)}
+        <p></p>
+      </>,
+      adopt
+    )
+    expect(portal.innerHTML).toBe('<b></b>')
+    expect(adopt.adoptElement.mock.calls.map(([parent, tag]) => [parent, tag])).toEqual([
+      [portal, 'b'],
+      [rootElement, 'p'],
+    ])
   })
 
   it('should not be used after an error', () => {
