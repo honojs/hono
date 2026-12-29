@@ -3,8 +3,7 @@
  * Request ID Middleware for Hono.
  */
 
-import type { Context } from '../../context'
-import type { MiddlewareHandler } from '../../types'
+import type { Context, MiddlewareHandler } from '../..'
 
 export type RequestIdVariables = {
   requestId: string

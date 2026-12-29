@@ -13,5 +13,13 @@ export const app = new Hono().get('/', (c) => {
   const requestId: string = c.get('requestId')
   const nonce: string | undefined = c.get('secureHeadersNonce')
   const metric: object | undefined = c.get('metric')
-  return c.json({ jwtPayload: !!jwtPayload, language, requestId, nonce, hasMetric: !!metric })
+  const userId: string = c.get('user').id
+  return c.json({
+    jwtPayload: !!jwtPayload,
+    language,
+    requestId,
+    nonce,
+    userId,
+    hasMetric: !!metric,
+  })
 })

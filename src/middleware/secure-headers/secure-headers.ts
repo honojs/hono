@@ -3,8 +3,7 @@
  * Secure Headers Middleware for Hono.
  */
 
-import type { Context } from '../../context'
-import type { MiddlewareHandler } from '../../types'
+import type { Context, MiddlewareHandler } from '../..'
 import { encodeBase64 } from '../../utils/encode'
 import type { PermissionsPolicyDirective } from './permissions-policy'
 

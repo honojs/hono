@@ -10,5 +10,5 @@
     "preserveSymlinks": true,
     "types": []
   },
-  "include": ["index.ts"]
+  "files": ["context.d.ts", "index.ts"]
 }
