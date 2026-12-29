@@ -11,14 +11,16 @@ import type {
   LatticeRequestContextV2,
 } from './types'
 
-function sanitizeHeaderValue(value: string): string {
+function sanitizeHeaderValue(key: string, value: string): string {
   // Check if the value contains non-ASCII characters (char codes > 127)
   // eslint-disable-next-line no-control-regex
   const hasNonAscii = /[^\x00-\x7F]/.test(value)
   if (!hasNonAscii) {
     return value
   }
-  return encodeURIComponent(value)
+  return key.toLowerCase() === 'cookie'
+    ? value.replace(/[\u0080-\uFFFF]+/g, encodeURIComponent)
+    : encodeURIComponent(value)
 }
 
 export type LambdaEvent =
@@ -431,7 +433,7 @@ export class EventV2Processor extends EventProcessor<APIGatewayProxyEventV2> {
 
   protected getCookies(event: APIGatewayProxyEventV2, headers: Headers): void {
     if (Array.isArray(event.cookies)) {
-      headers.set('Cookie', event.cookies.join('; '))
+      headers.set('Cookie', sanitizeHeaderValue('Cookie', event.cookies.join('; ')))
     }
   }
 
@@ -445,7 +447,7 @@ export class EventV2Processor extends EventProcessor<APIGatewayProxyEventV2> {
     if (event.headers) {
       for (const [k, v] of Object.entries(event.headers)) {
         if (v) {
-          headers.set(k, sanitizeHeaderValue(v))
+          headers.set(k, sanitizeHeaderValue(k, v))
         }
       }
     }
@@ -492,14 +494,14 @@ export class EventV1Processor extends EventProcessor<APIGatewayProxyEvent> {
     if (event.multiValueHeaders) {
       for (const [k, values] of Object.entries(event.multiValueHeaders)) {
         if (values) {
-          values.forEach((v) => headers.append(k, sanitizeHeaderValue(v)))
+          values.forEach((v) => headers.append(k, sanitizeHeaderValue(k, v)))
         }
       }
     }
     if (event.headers) {
       for (const [k, v] of Object.entries(event.headers)) {
         if (v && !headers.has(k)) {
-          headers.set(k, sanitizeHeaderValue(v))
+          headers.set(k, sanitizeHeaderValue(k, v))
         }
       }
     }
@@ -525,13 +527,13 @@ export class ALBProcessor extends EventProcessor<ALBProxyEvent> {
         if (values && Array.isArray(values)) {
           // https://www.rfc-editor.org/rfc/rfc9110.html#name-common-rules-for-defining-f
           const separator = key.toLowerCase() === 'cookie' ? '; ' : ', '
-          headers.set(key, values.map(sanitizeHeaderValue).join(separator))
+          headers.set(key, values.map((v) => sanitizeHeaderValue(key, v)).join(separator))
         }
       }
     } else {
       for (const [key, value] of Object.entries(event.headers ?? {})) {
         if (value) {
-          headers.set(key, sanitizeHeaderValue(value))
+          headers.set(key, sanitizeHeaderValue(key, value))
         }
       }
     }
@@ -615,7 +617,7 @@ export class LatticeV2Processor extends EventProcessor<LatticeProxyEventV2> {
     if (event.headers) {
       for (const [k, values] of Object.entries(event.headers)) {
         if (values) {
-          values.forEach((v) => headers.append(k, sanitizeHeaderValue(v)))
+          values.forEach((v) => headers.append(k, sanitizeHeaderValue(k, v)))
         }
       }
     }
