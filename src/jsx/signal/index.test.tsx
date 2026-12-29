@@ -61,6 +61,26 @@ describe('signal', () => {
     expect(fn).toHaveBeenCalledTimes(1)
   })
 
+  it('should have the value accessor on the prototype', () => {
+    for (const target of [signal(0), computed(() => 0)]) {
+      expect(Object.hasOwn(target, 'value')).toBe(false)
+      expect('value' in target).toBe(true)
+    }
+  })
+
+  it('should work with destructured peek() and subscribe()', () => {
+    const count = signal(1)
+    for (const target of [count, computed(() => count.value)]) {
+      const { peek, subscribe } = target
+      const fn = vi.fn()
+      const unsubscribe = subscribe(fn)
+      batch(() => count.value++)
+      expect(peek()).toBe(count.value)
+      expect(fn.mock.calls).toEqual([[count.value - 1], [count.value]])
+      unsubscribe()
+    }
+  })
+
   describe('subscribe()', () => {
     it('should call the callback immediately and on every change', async () => {
       const count = signal(0)
