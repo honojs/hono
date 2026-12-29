@@ -194,6 +194,29 @@ describe('hydrateRoot with experimental_adopt', () => {
     expect(rootElement.innerHTML).toBe('<p>serverclient</p><b>new</b>')
   })
 
+  it('should keep a new node where adoptElement() inserted it', () => {
+    setup('<p></p><i></i>')
+    const adopt = adoptInOrder()
+    hydrateRoot(
+      rootElement,
+      <>
+        <p></p>
+        <b></b>
+        <i></i>
+      </>,
+      {
+        experimental_adopt: {
+          ...adopt,
+          adoptElement: (parent, tag, props) =>
+            tag === 'b'
+              ? { element: parent.insertBefore(document.createElement('b'), query('i')) }
+              : adopt.adoptElement(parent, tag, props),
+        },
+      }
+    )
+    expect(rootElement.innerHTML).toBe('<p></p><b></b><i></i>')
+  })
+
   it('should write only the props that are not applied', () => {
     setup('<input class="server">')
     const input = query<HTMLInputElement>('input')
@@ -349,7 +372,7 @@ describe('hydrateRoot with experimental_adopt', () => {
     expect(adopt.adoptText).not.toHaveBeenCalled()
   })
 
-  it('should not ask for the container of a portal', () => {
+  it('should ask for the children of a portal, but not for the portal itself', () => {
     setup('<p></p>')
     const portal = document.createElement('div')
     const adopt = adoptInOrder()

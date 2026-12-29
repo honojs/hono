@@ -41,7 +41,8 @@ type SupportedElement = HTMLElement | SVGElement | MathMLElement
 /**
  * Functions that give the existing DOM nodes to the first render of `hydrateRoot()`.
  * A returned node is used and stays where it is. When nothing is returned, a new node is created and
- * appended to `parent`. Nodes in the root that are not returned are not removed.
+ * appended to the end of `parent`. To put it in another place, insert a new node and return it.
+ * Nodes in the root that are not returned are not removed.
  * Content that `Suspense` shows after it waited is not in the first render, so it is created.
  * @experimental The names and the order of the calls may change.
  */
