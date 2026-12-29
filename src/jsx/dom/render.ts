@@ -408,7 +408,7 @@ const findInsertBefore = (node: Node | undefined): SupportedElement | Text | und
   return node?.e
 }
 
-const removeNode = (node: Node): void => {
+const removeNode = (node: Node, removedParent?: Node['e']): void => {
   if (!isNodeString(node)) {
     const stash = node[DOM_STASH]
     if (stash?.[1][STASH_EFFECT]) {
@@ -427,13 +427,15 @@ const removeNode = (node: Node): void => {
     if (node.p === 2) {
       node.vC?.forEach((n) => (n.p = 2))
     }
-    node.vC?.forEach(removeNode)
+    node.vC?.forEach((n) => removeNode(n, node.p ? undefined : node.e || removedParent))
   } else if (node.u) {
     node.u()
     node.u = undefined
   }
   if (!node.p) {
-    node.e?.remove()
+    if (node.e?.parentNode !== removedParent) {
+      node.e?.remove()
+    }
     delete node.e
   }
   if (typeof node.tag === 'function') {
@@ -484,7 +486,7 @@ const applyNodeObject = (node: NodeObject, container: Container, isNew: boolean)
   const remove: Node[] = []
   const callbacks: EffectData[] = []
   getNextChildren(node, container, next, remove, callbacks)
-  remove.forEach(removeNode)
+  remove.forEach((n) => removeNode(n))
 
   const childNodes = (isNew ? undefined : container.childNodes) as NodeListOf<ChildNode>
   let offset: number

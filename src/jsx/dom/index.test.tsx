@@ -3551,6 +3551,118 @@ describe('DOM', () => {
     })
   })
 
+  describe('unmount a subtree', () => {
+    const mount = (Content: FC) => {
+      let hide: () => void = () => {}
+      const App = () => {
+        const [show, setShow] = useState(true)
+        hide = () => setShow(false)
+        return <div>{show && <Content />}</div>
+      }
+      render(<App />, root)
+      return async () => {
+        hide()
+        await Promise.resolve()
+      }
+    }
+
+    it('removes only the root of the subtree from the DOM', async () => {
+      const unmount = mount(() => (
+        <section>
+          <p>
+            <b>a</b>b
+          </p>
+          <>
+            <i>c</i>
+          </>
+        </section>
+      ))
+      const section = root.querySelector('section') as HTMLElement
+      const removed: unknown[] = []
+      for (const { prototype } of [dom.window.Element, dom.window.CharacterData]) {
+        const remove = prototype.remove
+        vi.spyOn(prototype, 'remove').mockImplementation(function (this: ChildNode) {
+          removed.push(this)
+          remove.call(this)
+        })
+      }
+
+      await unmount()
+
+      expect(root.innerHTML).toBe('<div></div>')
+      expect(removed).toHaveLength(1)
+      expect(removed[0]).toBe(section)
+    })
+
+    it('runs the cleanups of effects and refs in the same order', async () => {
+      const log: string[] = []
+      const Child = ({ name, children }: { name: string; children?: Child }) => {
+        useEffect(() => () => void log.push(`${name} effect`), [])
+        useLayoutEffect(() => () => void log.push(`${name} layout effect`), [])
+        return (
+          <p ref={() => () => log.push(`${name} ref cleanup`)}>
+            <b ref={(e: HTMLElement | null) => e || log.push(`${name} ref null`)} />
+            {children}
+          </p>
+        )
+      }
+      const unmount = mount(() => (
+        <section>
+          <Child name='a'>
+            <Child name='b' />
+          </Child>
+          <Child name='c' />
+        </section>
+      ))
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(log).toEqual([])
+
+      await unmount()
+
+      expect(root.innerHTML).toBe('<div></div>')
+      expect(log).toEqual(
+        ['a', 'b', 'c'].flatMap((name) => [
+          `${name} effect`,
+          `${name} layout effect`,
+          `${name} ref cleanup`,
+          `${name} ref null`,
+        ])
+      )
+    })
+
+    it('removes the children of a portal from the other container', async () => {
+      const container = document.createElement('aside')
+      document.body.appendChild(container)
+      const unmount = mount(() => (
+        <section>
+          <p>{createPortal(<b>portal</b>, container)}</p>
+        </section>
+      ))
+      expect(container.innerHTML).toBe('<b>portal</b>')
+
+      await unmount()
+
+      expect(root.innerHTML).toBe('<div></div>')
+      expect(container.innerHTML).toBe('')
+      expect(container.parentNode).toBe(document.body)
+    })
+
+    it('removes a child node that was moved elsewhere', async () => {
+      const unmount = mount(() => (
+        <section>
+          <p>
+            <b>moved</b>
+          </p>
+        </section>
+      ))
+      document.body.appendChild(root.querySelector('b') as HTMLElement)
+
+      await unmount()
+
+      expect(document.body.innerHTML).toBe('<div id="root"><div></div></div>')
+    })
+  })
+
   describe('createPortal', () => {
     it('simple', async () => {
       const App = () => {

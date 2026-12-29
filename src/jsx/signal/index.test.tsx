@@ -6,7 +6,7 @@ import { batch, computed, effect, signal, untracked } from '.'
 import type { ReadonlySignal } from '.'
 import { html } from '../../helper/html'
 import { SIGNAL } from '../constants'
-import { ErrorBoundary, memo, render, useState } from '../dom'
+import { ErrorBoundary, memo, render, useLayoutEffect, useState } from '../dom'
 import { jsxAttr, jsxTemplate } from '../jsx-runtime'
 
 // count how many times the signal is subscribed and unsubscribed
@@ -1947,6 +1947,59 @@ describe('DOM', () => {
       expect(root.innerHTML).toBe('<div></div>')
       expect(countsCls).toEqual({ subscribed: 1, unsubscribed: 1 })
       expect(countsTitle).toEqual({ subscribed: 1, unsubscribed: 1 })
+    })
+
+    it('should unsubscribe in order with the other cleanups when an ancestor is unmounted', async () => {
+      const log: string[] = []
+      const logUnsubscribe = (name: string) => {
+        const target = signal(name)
+        const subscribe = target.subscribe
+        target.subscribe = (fn) => {
+          const unsubscribe = subscribe(fn)
+          return () => {
+            log.push(name)
+            unsubscribe()
+          }
+        }
+        return target
+      }
+      const cls = logUnsubscribe('class')
+      const text = logUnsubscribe('text')
+      const Child = () => {
+        useLayoutEffect(() => () => void log.push('layout effect'), [])
+        return (
+          <p class={cls} ref={() => () => log.push('ref')}>
+            {text}
+          </p>
+        )
+      }
+      let setShow: (show: boolean) => void = () => {}
+      const App = () => {
+        const [show, _setShow] = useState(true)
+        setShow = _setShow
+        return (
+          <div>
+            {show && (
+              <section>
+                <Child />
+              </section>
+            )}
+          </div>
+        )
+      }
+      render(<App />, root)
+      const p = root.querySelector('p') as HTMLElement
+
+      setShow(false)
+      await Promise.resolve()
+      expect(root.innerHTML).toBe('<div></div>')
+      expect(log).toEqual(['layout effect', 'ref', 'class', 'text'])
+
+      cls.value = 'changed'
+      text.value = 'changed'
+      await Promise.resolve()
+      expect(p.className).toBe('class')
+      expect(p.textContent).not.toBe('changed')
     })
   })
 })
