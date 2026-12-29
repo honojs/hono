@@ -90,7 +90,7 @@ const unsubscribe = (source: Reactive, observer: Reactive): void => {
 const track = (source: Reactive): void => {
   const observer = currentObserver
   if (observer) {
-    observer.d!.set(source, source.v)
+    observer.d?.set(source, source.v)
     if (!observer.s || observer.s.size) {
       subscribe(source, observer)
     }
@@ -169,19 +169,42 @@ const notify = (source: Reactive): void => {
   }
 }
 
+const createSubscription = (source: Reactive, fn: () => void): (() => void) => {
+  let version: number | undefined
+  let disposed = false
+  const run = () => {
+    if (!disposed) {
+      source.r?.()
+      if (source.v !== version) {
+        version = source.v
+        unsubscribe(source, observer)
+        runWith(observer, fn)
+      }
+    }
+  }
+  const observer: Reactive = { v: 0, n: () => pendingEffects.add(run) }
+  run()
+  return () => {
+    disposed = true
+    pendingEffects.delete(run)
+    unsubscribe(source, observer)
+  }
+}
+
 const createSubscribe =
-  <T>(source: { readonly value: T }) =>
+  <T>(source: Reactive & { readonly value: T }) =>
   (fn: (value: T) => void): (() => void) => {
     let initialized = false
     let prev: T
-    return effect(() => {
+    const run = () => {
       const value = source.value
       if (!initialized || !Object.is(prev, value)) {
         initialized = true
         prev = value
         untracked(() => fn(value))
       }
-    })
+    }
+    return isServerRender || currentObserver?.h ? effect(run) : createSubscription(source, run)
   }
 
 // A signal created outside a component is shared by all requests on the server. The server render

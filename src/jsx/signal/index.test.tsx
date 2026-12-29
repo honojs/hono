@@ -114,6 +114,112 @@ describe('signal', () => {
       expect(fn).toHaveBeenCalledTimes(1)
     })
 
+    it('should not call the callback if the value is back to the same in a batch', () => {
+      const count = signal(0)
+      const fn = vi.fn()
+      count.subscribe(fn)
+      batch(() => {
+        count.value = 1
+        count.value = 0
+      })
+      expect(fn.mock.calls).toEqual([[0]])
+    })
+
+    it('should run in the order of the subscriptions and the effects on every change', () => {
+      const count = signal(0)
+      const calls: string[] = []
+      effect(() => {
+        calls.push(`effect ${count.value}`)
+      })
+      count.subscribe((value) => calls.push(`subscribe ${value}`))
+      batch(() => count.value++)
+      batch(() => count.value++)
+      expect(calls).toEqual([
+        'effect 0',
+        'subscribe 0',
+        'effect 1',
+        'subscribe 1',
+        'effect 2',
+        'subscribe 2',
+      ])
+    })
+
+    it('should not call the callback after it unsubscribes in the callback', () => {
+      const count = signal(0)
+      const fn = vi.fn((value: number) => {
+        if (value === 1) {
+          unsubscribe()
+        }
+      })
+      const unsubscribe = count.subscribe(fn)
+      batch(() => count.value++)
+      batch(() => count.value++)
+      expect(fn.mock.calls).toEqual([[0], [1]])
+    })
+
+    it('should not call the callback if it is unsubscribed in the same flush', () => {
+      const count = signal(0)
+      const fn = vi.fn()
+      const unsubscribes: (() => void)[] = []
+      count.subscribe((value) => value && unsubscribes.forEach((unsubscribe) => unsubscribe()))
+      unsubscribes.push(count.subscribe(fn))
+      batch(() => count.value++)
+      expect(fn.mock.calls).toEqual([[0]])
+    })
+
+    it('should not subscribe the outer effect to the source', () => {
+      const count = signal(0)
+      const fn = vi.fn(() => {
+        count.subscribe(() => {})
+      })
+      effect(fn)
+      batch(() => count.value++)
+      expect(fn).toHaveBeenCalledTimes(1)
+    })
+
+    it('should keep the subscription if the callback throws, and run the others', () => {
+      const count = signal(0)
+      const fn = vi.fn((value: number) => {
+        if (value === 1) {
+          throw new Error('one')
+        }
+      })
+      const other = vi.fn()
+      count.subscribe(fn)
+      count.subscribe(other)
+      expect(() => batch(() => count.value++)).toThrow('one')
+      expect(other).toHaveBeenLastCalledWith(1)
+      batch(() => count.value++)
+      expect(fn).toHaveBeenLastCalledWith(2)
+    })
+
+    it('should keep the subscription if the computed throws', () => {
+      const count = signal(0)
+      const inverse = computed(() => {
+        if (!count.value) {
+          throw new Error('zero')
+        }
+        return 1 / count.value
+      })
+      const fn = vi.fn()
+      expect(() => inverse.subscribe(fn)).toThrow('zero')
+      batch(() => (count.value = 2))
+      expect(fn.mock.calls).toEqual([[0.5]])
+      expect(() => batch(() => (count.value = 0))).toThrow('zero')
+      batch(() => (count.value = 4))
+      expect(fn.mock.calls).toEqual([[0.5], [0.25]])
+    })
+
+    it('should throw on an infinite loop', () => {
+      const count = signal(0)
+      count.subscribe((value) => {
+        if (value) {
+          count.value++
+        }
+      })
+      expect(() => batch(() => count.value++)).toThrow('Cycle detected')
+    })
+
     it('should not call the callback if the computed value is not changed', () => {
       const count = signal(1)
       const isPositive = computed(() => count.value > 0)
