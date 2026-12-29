@@ -3,6 +3,10 @@ import { jwt } from '.'
 import type { JwtVariables } from '.'
 import { Hono } from '../../hono'
 import { HTTPException } from '../../http-exception'
+import { encodeBase64Url } from '../../utils/encode'
+import { AlgorithmTypes } from '../../utils/jwt/jwa'
+import { signing } from '../../utils/jwt/jws'
+import { utf8Encoder } from '../../utils/jwt/utf8'
 
 describe('JWT', () => {
   describe('Credentials in header', () => {
@@ -508,7 +512,7 @@ describe('JWT', () => {
       const req = new Request(url, {
         headers: new Headers({
           Cookie:
-            '__Host-cookie_name=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJtZXNzYWdlIjoiaGVsbG8gd29ybGQifQ.B54pAqIiLbu170tGQ1rY06Twv__0qSHTA0ioQPIOvFE.i2NSvtJOXOPS9NDL1u8dqTYmMrzcD4mNSws6P6qmeV0%3D; Path=/',
+            '__Host-cookie_name=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJtZXNzYWdlIjoiaGVsbG8gd29ybGQifQ.B54pAqIiLbu170tGQ1rY06Twv__0qSHTA0ioQPIOvFE.Qyac0GKAuLlD%2FmvCy0u5pKguAVhSRJkSbiwIr4H2aw4%3D; Path=/',
         }),
       })
       const res = await app.request(req)
@@ -560,7 +564,7 @@ describe('JWT', () => {
       const req = new Request(url, {
         headers: new Headers({
           Cookie:
-            'cookie_name=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJtZXNzYWdlIjoiaGVsbG8gd29ybGQifQ.B54pAqIiLbu170tGQ1rY06Twv__0qSHTA0ioQPIOvFE.i2NSvtJOXOPS9NDL1u8dqTYmMrzcD4mNSws6P6qmeV0%3D; Path=/',
+            'cookie_name=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJtZXNzYWdlIjoiaGVsbG8gd29ybGQifQ.B54pAqIiLbu170tGQ1rY06Twv__0qSHTA0ioQPIOvFE.ZTHJiwhFvOnsxwETNXWxJ65Ot7T%2FGFjPOfPuPz6KbDo%3D; Path=/',
         }),
       })
       const res = await app.request(req)
@@ -797,6 +801,49 @@ describe('JWT', () => {
       expect(res.headers.get('WWW-Authenticate')).toBe(
         'Bearer realm="my \\"quoted\\" api",error="invalid_request",error_description="no authorization included in request"'
       )
+    })
+
+    it('Should escape backslashes in the realm', async () => {
+      const app = new Hono()
+      app.use('/auth/*', jwt({ secret: 'a-secret', alg: 'HS256', realm: 'my\\api\\' }))
+      app.get('/auth/*', (c) => c.text('ok'))
+
+      const res = await app.request('http://localhost/auth/page')
+
+      expect(res.status).toBe(401)
+      expect(res.headers.get('WWW-Authenticate')).toBe(
+        'Bearer realm="my\\\\api\\\\",error="invalid_request",error_description="no authorization included in request"'
+      )
+    })
+  })
+
+  describe('typ of the token', () => {
+    const secret = 'a-secret'
+    const makeToken = async (typ: string) => {
+      const encode = (s: string) => encodeBase64Url(utf8Encoder.encode(s).buffer).replace(/=/g, '')
+      const signingInput = `${encode(JSON.stringify({ alg: 'HS256', typ }))}.${encode('{"sub":"alice"}')}`
+      const signature = await signing(
+        secret,
+        AlgorithmTypes.HS256,
+        utf8Encoder.encode(signingInput)
+      )
+      return `${signingInput}.${encodeBase64Url(signature).replace(/=/g, '')}`
+    }
+    const status = async (app: Hono, token: string) =>
+      (await app.request('/', { headers: { Authorization: `Bearer ${token}` } })).status
+
+    it('rejects an access token by default and accepts it when its typ is expected', async () => {
+      const token = await makeToken('at+jwt')
+      const byDefault = new Hono()
+      byDefault.use(jwt({ secret, alg: 'HS256' }))
+      byDefault.get('/', (c) => c.text('ok'))
+      const expected = new Hono()
+      expected.use(jwt({ secret, alg: 'HS256', verification: { typ: 'at+jwt' } }))
+      expected.get('/', (c) => c.text('ok'))
+
+      expect(await status(byDefault, token)).toBe(401)
+      expect(await status(expected, token)).toBe(200)
+      expect(await status(expected, await makeToken('JWT'))).toBe(401)
     })
   })
 })

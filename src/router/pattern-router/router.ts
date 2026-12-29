@@ -1,5 +1,6 @@
 import type { Params, Result, Router } from '../../router'
 import { METHOD_NAME_ALL, UnsupportedPathError } from '../../router'
+import { hasProtoParam } from '../utils'
 
 type Route<T> = [RegExp, string, T] // [pattern, method, handler]
 
@@ -10,28 +11,51 @@ export class PatternRouter<T> implements Router<T> {
   #routes: Route<T>[] = []
 
   add(method: string, path: string, handler: T) {
-    const suffix = path.endsWith('/*') ? '(?:$|/)' : path.endsWith('*') ? '' : '/?$'
+    if (hasProtoParam(path)) {
+      throw new UnsupportedPathError(path)
+    }
+    const routePath = path
+    const suffix = path.endsWith('/*')
+      ? '(?:$|/)'
+      : path.endsWith('*')
+        ? ''
+        : path.endsWith('/')
+          ? '/$'
+          : '$'
     path = path.replace(/\*$/, '')
     if (path.at(-1) === '?') {
+      const parent = path.slice(0, -1).replace(/\/[^/]+$/, '') || '/'
+      if (parent.endsWith('*')) {
+        // the shorter route would turn the wildcard into a trailing one
+        throw new UnsupportedPathError(path)
+      }
       path = path.slice(0, -1)
-      this.add(method, path.replace(/\/[^/]+$/, ''), handler)
+      this.add(method, parent, handler)
     }
 
-    const parts = (path.match(/\/?(:\w+(?:{(?:(?:{[\d,]+})|[^}])+})?)|\/?[^\/\?]+/g) || []).map(
-      (part) => {
-        const match = part.match(/^\/:([^{]+)(?:{(.*)})?/)
-        return match
-          ? `/(?<${match[1]}>${match[2] || '[^/]+'})`
-          : part === '/*'
-            ? '/[^/]+'
-            : part.replace(/[.\\+*[^\]$()]/g, '\\$&')
+    const parts = (
+      path.match(/\/?(:\w+(?:{(?:(?:{[\d,]+})|[^}])+})?)|\/?[^\/\?]+|\/(?=\/)/g) || []
+    ).map((part) => {
+      const match = part.match(/^\/:([^{]+)(?:{(.*)})?/)
+      if (
+        match?.[2] &&
+        (match[2].startsWith('^') || /^(?:\\.|[^\\])*?(?:\\[1-9k]|\(\?<[^=!])/.test(match[2]))
+      ) {
+        throw new UnsupportedPathError(routePath)
       }
-    )
+      return match
+        ? `/(?<${match[1]}>${match[2] || '[^/]+'})`
+        : part === '/*'
+          ? '/[^/]+'
+          : part.endsWith('*')
+            ? part.slice(0, -1).replace(/[.\\+*[^\]$()]/g, '\\$&') + '[^/]*'
+            : part.replace(/[.\\+*[^\]$()]/g, '\\$&')
+    })
 
     try {
       this.#routes.push([new RegExp(`^${parts.join('')}${suffix}`), method, handler])
     } catch {
-      throw new UnsupportedPathError()
+      throw new UnsupportedPathError(routePath)
     }
   }
 

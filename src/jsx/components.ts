@@ -1,6 +1,6 @@
 import { raw } from '../helper/html'
 import type { HtmlEscapedCallback, HtmlEscapedString } from '../utils/html'
-import { HtmlEscapedCallbackPhase, resolveCallback } from '../utils/html'
+import { escapeToBuffer, HtmlEscapedCallbackPhase, resolveCallback } from '../utils/html'
 import type { Child, FC, PropsWithChildren } from './'
 import { jsx, Fragment, isUntrustedObject, renderChildren, renderUntrustedObject } from './base'
 import { DOM_RENDERER } from './constants'
@@ -13,7 +13,7 @@ let errorBoundaryCounter = 0
 
 export const childrenToString = async (children: Child[]): Promise<HtmlEscapedString[]> => {
   try {
-    return children.flat().map(resolveChildEarly) as HtmlEscapedString[]
+    return Promise.all(children.flat().map(resolveChildEarly))
   } catch (e) {
     if (e instanceof Promise) {
       // Capture before `await`: on the fallback path the render context is
@@ -63,7 +63,12 @@ export const ErrorBoundary: FC<
     children = [children]
   }
 
-  const nonce = useContext(StreamingContext)?.scriptNonce
+  let nonce = useContext(StreamingContext)?.scriptNonce
+  if (nonce) {
+    const buffer: [string] = ['']
+    escapeToBuffer(nonce, buffer)
+    nonce = buffer[0]
+  }
 
   let resume: ReturnType<typeof captureRenderContext> | undefined
   const getResume = () => (resume ||= captureRenderContext())
@@ -141,7 +146,9 @@ export const ErrorBoundary: FC<
         return fallbackCallbacks?.length ? raw('', fallbackCallbacks) : ''
       }
       return raw(
-        `<template data-hono-target="E:${index}">${fallbackResString}</template><script>
+        `<template data-hono-target="E:${index}">${fallbackResString}</template><script${
+          nonce ? ` nonce="${nonce}"` : ''
+        }>
 ((d,c,n) => {
 c=d.currentScript.previousSibling
 d=d.getElementById('E:${index}')
@@ -228,7 +235,7 @@ d.parentElement.insertBefore(c.content,d.nextSibling)
                         content +
                           (resolvedCount !== callbacks.length
                             ? ''
-                            : `<script>
+                            : `<script${nonce ? ` nonce="${nonce}"` : ''}>
 ((d,c,n) => {
 d=d.getElementById('E:${index}')
 if(!d)return

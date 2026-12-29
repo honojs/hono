@@ -28,11 +28,12 @@ export type CookieOptions = {
 } & PartitionedCookieConstraint
 export type CookiePrefixOptions = 'host' | 'secure'
 
-export type CookieConstraint<Name> = Name extends `__Secure-${string}`
-  ? CookieOptions & SecureCookieConstraint
-  : Name extends `__Host-${string}`
-    ? CookieOptions & HostCookieConstraint
-    : CookieOptions
+export type CookieConstraint<Name> =
+  Lowercase<Name & string> extends `__secure-${string}`
+    ? CookieOptions & SecureCookieConstraint
+    : Lowercase<Name & string> extends `__host-${string}`
+      ? CookieOptions & HostCookieConstraint
+      : CookieOptions
 
 const algorithm = { name: 'HMAC', hash: 'SHA-256' }
 
@@ -41,25 +42,38 @@ const getCryptoKey = async (secret: string | BufferSource): Promise<CryptoKey> =
   return await crypto.subtle.importKey('raw', secretBuf, algorithm, false, ['sign', 'verify'])
 }
 
-const makeSignature = async (value: string, secret: string | BufferSource): Promise<string> => {
+// 0xFF never appears in UTF-8 (RFC 3629), so a signature made for a plain string, as in v4, never matches.
+// A cookie name can not contain "=", so the name and the value can not be confused.
+const signedData = (name: string, value: string): Uint8Array<ArrayBuffer> =>
+  new Uint8Array([0xff, ...new TextEncoder().encode(`${name}=${value}`)])
+
+const makeSignature = async (
+  name: string,
+  value: string,
+  secret: string | BufferSource
+): Promise<string> => {
   const key = await getCryptoKey(secret)
-  const signature = await crypto.subtle.sign(algorithm.name, key, new TextEncoder().encode(value))
+  const signature = await crypto.subtle.sign(algorithm.name, key, signedData(name, value))
   // the returned base64 encoded signature will always be 44 characters long and end with one or two equal signs
   return btoa(String.fromCharCode(...new Uint8Array(signature)))
 }
 
 const verifySignature = async (
   base64Signature: string,
+  name: string,
   value: string,
   secret: CryptoKey
 ): Promise<boolean> => {
   try {
     const signatureBinStr = atob(base64Signature)
+    if (btoa(signatureBinStr) !== base64Signature) {
+      return false
+    }
     const signature = new Uint8Array(signatureBinStr.length)
     for (let i = 0, len = signatureBinStr.length; i < len; i++) {
       signature[i] = signatureBinStr.charCodeAt(i)
     }
-    return await crypto.subtle.verify(algorithm, secret, signature, new TextEncoder().encode(value))
+    return await crypto.subtle.verify(algorithm, secret, signature, signedData(name, value))
   } catch {
     return false
   }
@@ -129,7 +143,7 @@ export const parse = (cookie: string, name?: string): Cookie => {
     }
 
     let cookieValue = trimCookieWhitespace(pairStr.substring(valueStartPos + 1))
-    if (cookieValue.startsWith('"') && cookieValue.endsWith('"')) {
+    if (cookieValue.length >= 2 && cookieValue.startsWith('"') && cookieValue.endsWith('"')) {
       cookieValue = cookieValue.slice(1, -1)
     }
     if (validCookieValueRegEx.test(cookieValue)) {
@@ -163,7 +177,7 @@ export const parseSigned = async (
       continue
     }
 
-    const isVerified = await verifySignature(signature, signedValue, secretKey)
+    const isVerified = await verifySignature(signature, key, signedValue, secretKey)
     parsedCookie[key] = isVerified ? signedValue : false
   }
 
@@ -177,12 +191,12 @@ const _serialize = (name: string, value: string, opt: CookieOptions = {}): strin
 
   let cookie = `${name}=${value}`
 
-  if (name.startsWith('__Secure-') && !opt.secure) {
+  if (/^__secure-/i.test(name) && !opt.secure) {
     // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-4.1.3.1
     throw new Error('__Secure- Cookie must have Secure attributes')
   }
 
-  if (name.startsWith('__Host-')) {
+  if (/^__host-/i.test(name)) {
     // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-4.1.3.2
     if (!opt.secure) {
       throw new Error('__Host- Cookie must have Secure attributes')
@@ -273,7 +287,7 @@ export const serializeSigned = async (
   secret: string | BufferSource,
   opt: CookieOptions = {}
 ): Promise<string> => {
-  const signature = await makeSignature(value, secret)
+  const signature = await makeSignature(name, value, secret)
   value = `${value}.${signature}`
   value = encodeURIComponent(value)
   return _serialize(name, value, opt)

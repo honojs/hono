@@ -7,13 +7,15 @@ import type { Context } from '../../context'
 import { HTTPException } from '../../http-exception'
 import type { Env, MiddlewareHandler } from '../../types'
 import { timingSafeEqual } from '../../utils/buffer'
+import type { StringHashFunction } from '../../utils/buffer'
 import type { ContentfulStatusCode } from '../../utils/http-status'
 
 const TOKEN_STRINGS = '[A-Za-z0-9._~+/-]+=*'
 const PREFIX = 'Bearer'
 const HEADER = 'Authorization'
 
-type MessageFunction = (c: Context) => string | object | Promise<string | object>
+type MessageValue = string | object | Response
+type MessageFunction = (c: Context) => MessageValue | Promise<MessageValue>
 type CustomizedErrorResponseOptions = {
   wwwAuthenticateHeader?: string | object | MessageFunction
   message?: string | object | MessageFunction
@@ -25,21 +27,9 @@ type BearerAuthOptions<E extends Env = Env> =
       realm?: string
       prefix?: string
       headerName?: string
-      hashFunction?: Function
-      /**
-       * @deprecated Use noAuthenticationHeader.message instead
-       */
-      noAuthenticationHeaderMessage?: string | object | MessageFunction
+      hashFunction?: StringHashFunction
       noAuthenticationHeader?: CustomizedErrorResponseOptions
-      /**
-       * @deprecated Use invalidAuthenticationHeader.message instead
-       */
-      invalidAuthenticationHeaderMessage?: string | object | MessageFunction
       invalidAuthenticationHeader?: CustomizedErrorResponseOptions
-      /**
-       * @deprecated Use invalidToken.message instead
-       */
-      invalidTokenMessage?: string | object | MessageFunction
       invalidToken?: CustomizedErrorResponseOptions
     }
   | {
@@ -47,21 +37,9 @@ type BearerAuthOptions<E extends Env = Env> =
       prefix?: string
       headerName?: string
       verifyToken: (token: string, c: Context<E>) => boolean | Promise<boolean>
-      hashFunction?: Function
-      /**
-       * @deprecated Use noAuthenticationHeader.message instead
-       */
-      noAuthenticationHeaderMessage?: string | object | MessageFunction
+      hashFunction?: StringHashFunction
       noAuthenticationHeader?: CustomizedErrorResponseOptions
-      /**
-       * @deprecated Use invalidAuthenticationHeader.message instead
-       */
-      invalidAuthenticationHeaderMessage?: string | object | MessageFunction
       invalidAuthenticationHeader?: CustomizedErrorResponseOptions
-      /**
-       * @deprecated Use invalidToken.message instead
-       */
-      invalidTokenMessage?: string | object | MessageFunction
       invalidToken?: CustomizedErrorResponseOptions
     }
 
@@ -77,7 +55,7 @@ type BearerAuthOptions<E extends Env = Env> =
  * @param {string} [options.realm=""] - The domain name of the realm, as part of the returned WWW-Authenticate challenge header.
  * @param {string} [options.prefix="Bearer"] - The prefix (or known as `schema`) for the Authorization header value. If set to the empty string, no prefix is expected.
  * @param {string} [options.headerName=Authorization] - The header name.
- * @param {Function} [options.hashFunction] - A function to handle hashing for safe comparison of authentication tokens.
+ * @param {StringHashFunction} [options.hashFunction] - A function to handle hashing for safe comparison of authentication tokens.
  * @param {string | object | MessageFunction} [options.noAuthenticationHeader.message="Unauthorized"] - The no authentication header message.
  * @param {string | object | MessageFunction} [options.noAuthenticationHeader.wwwAuthenticateHeader="Bearer realm=\"\""] - The response header value for the WWW-Authenticate header when no authentication header is provided.
  * @param {string | object | MessageFunction} [options.invalidAuthenticationHeader.message="Bad Request"] - The invalid authentication header message.
@@ -114,7 +92,7 @@ export const bearerAuth = <E extends Env = Env>(
     options.prefix = PREFIX
   }
 
-  const realm = options.realm?.replace(/"/g, '\\"')
+  const realm = options.realm?.replace(/[\\"]/g, '\\$&')
   const prefix = options.prefix
   const tokenRegexp = new RegExp(`^${TOKEN_STRINGS}$`)
   const wwwAuthenticatePrefix = prefix === '' ? '' : `${prefix} `
@@ -140,6 +118,18 @@ export const bearerAuth = <E extends Env = Env>(
     }
     const responseMessage =
       typeof messageOption === 'function' ? await messageOption(c) : messageOption
+    if (responseMessage instanceof Response) {
+      const resHeaders = new Headers(responseMessage.headers)
+      if (!resHeaders.has('WWW-Authenticate')) {
+        resHeaders.set('WWW-Authenticate', headers['WWW-Authenticate'])
+      }
+      throw new HTTPException(responseMessage.status as ContentfulStatusCode, {
+        res: new Response(responseMessage.body, {
+          status: responseMessage.status,
+          headers: resHeaders,
+        }),
+      })
+    }
     const res =
       typeof responseMessage === 'string'
         ? new Response(responseMessage, { status, headers })
@@ -162,9 +152,7 @@ export const bearerAuth = <E extends Env = Env>(
         401,
         options.noAuthenticationHeader?.wwwAuthenticateHeader ||
           `${wwwAuthenticatePrefix}realm="${realm}"`,
-        options.noAuthenticationHeader?.message ||
-          options.noAuthenticationHeaderMessage ||
-          'Unauthorized'
+        options.noAuthenticationHeader?.message || 'Unauthorized'
       )
     } else {
       let tokenValue: string | undefined
@@ -186,9 +174,7 @@ export const bearerAuth = <E extends Env = Env>(
           400,
           options.invalidAuthenticationHeader?.wwwAuthenticateHeader ||
             `${wwwAuthenticatePrefix}error="invalid_request"`,
-          options.invalidAuthenticationHeader?.message ||
-            options.invalidAuthenticationHeaderMessage ||
-            'Bad Request'
+          options.invalidAuthenticationHeader?.message || 'Bad Request'
         )
       } else {
         let equal = false
@@ -211,7 +197,7 @@ export const bearerAuth = <E extends Env = Env>(
             401,
             options.invalidToken?.wwwAuthenticateHeader ||
               `${wwwAuthenticatePrefix}error="invalid_token"`,
-            options.invalidToken?.message || options.invalidTokenMessage || 'Unauthorized'
+            options.invalidToken?.message || 'Unauthorized'
           )
         }
       }

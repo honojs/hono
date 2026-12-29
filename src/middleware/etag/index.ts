@@ -30,10 +30,8 @@ export const RETAINED_304_HEADERS = [
 const stripWeak = (tag: string) => tag.replace(/^W\//, '')
 
 function etagMatches(etag: string, ifNoneMatch: string | null) {
-  return (
-    ifNoneMatch != null &&
-    ifNoneMatch.split(',').some((t) => stripWeak(t.trim()) === stripWeak(etag))
-  )
+  const expected = stripWeak(etag)
+  return ifNoneMatch?.match(/"[^"]*"/g)?.some((tag) => tag === expected) ?? false
 }
 
 function initializeGenerator(
@@ -78,7 +76,9 @@ function initializeGenerator(
  * ```
  */
 export const etag = (options?: ETagOptions): MiddlewareHandler => {
-  const retainedHeaders = options?.retainedHeaders ?? RETAINED_304_HEADERS
+  const retainedHeaders = new Set(
+    (options?.retainedHeaders ?? RETAINED_304_HEADERS).map((header) => header.toLowerCase())
+  )
   const weak = options?.weak ?? false
   const generator = initializeGenerator(options?.generateDigest)
 
@@ -98,7 +98,7 @@ export const etag = (options?: ETagOptions): MiddlewareHandler => {
     let etag = res.headers.get('ETag')
 
     if (!etag) {
-      if (!generator) {
+      if (!generator || /^text\/event-stream/i.test(res.headers.get('Content-Type') ?? '')) {
         return
       }
       const hash = await generateDigest(
@@ -115,6 +115,7 @@ export const etag = (options?: ETagOptions): MiddlewareHandler => {
     const matched = ifNoneMatch === '*' || etagMatches(etag, ifNoneMatch)
 
     if (matched) {
+      await res.body?.cancel()
       c.res = new Response(null, {
         status: 304,
         statusText: 'Not Modified',
@@ -123,7 +124,7 @@ export const etag = (options?: ETagOptions): MiddlewareHandler => {
         },
       })
       for (const key of Array.from(c.res.headers.keys())) {
-        if (retainedHeaders.indexOf(key.toLowerCase()) === -1) {
+        if (!retainedHeaders.has(key.toLowerCase())) {
           c.res.headers.delete(key)
         }
       }

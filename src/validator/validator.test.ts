@@ -215,6 +215,25 @@ describe('JSON', () => {
     expect(await res.json()).toEqual({ foo: 'bar' })
   })
 
+  it('Should validate JSON Content-Types with differently formatted parameters', async () => {
+    for (const contentType of [
+      'application/json ; charset=utf-8',
+      'application/json; note="x;y"',
+      'application/json;',
+      'application/vnd.api.v1+json',
+    ]) {
+      const res = await app.request('http://localhost/post', {
+        method: 'POST',
+        headers: {
+          'Content-Type': contentType,
+        },
+        body: JSON.stringify({ foo: 'bar' }),
+      })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ foo: 'bar' })
+    }
+  })
+
   it('Should not validate if Content-Type does not start with application/json', async () => {
     const res = await app.request('http://localhost/post', {
       method: 'POST',
@@ -342,6 +361,26 @@ describe('FormData', () => {
     })
   })
 
+  it('Should validate application/x-www-form-urlencoded with differently formatted parameters', async () => {
+    for (const contentType of [
+      'application/x-www-form-urlencoded ;charset=utf-8',
+      'application/x-www-form-urlencoded;',
+      'application/x-www-form-urlencoded; x_y=1',
+    ]) {
+      const res = await app.request('/post', {
+        method: 'POST',
+        body: 'foo=bar',
+        headers: {
+          'content-type': contentType,
+        },
+      })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        foo: 'bar',
+      })
+    }
+  })
+
   it('Should return `foo[]` as an array', async () => {
     const form = new FormData()
     form.append('foo[]', 'bar1')
@@ -382,6 +421,33 @@ describe('Malformed FormData request', () => {
     }
   )
   app.onError(onErrorHandler)
+
+  it('Should validate multipart/form-data with extra parameters', async () => {
+    const formData = new FormData()
+    formData.append('foo', 'bar')
+    const source = new Request('http://localhost/post', { method: 'POST', body: formData })
+    const boundary = source.headers.get('Content-Type')!.replace(/^multipart\/form-data;\s*/, '')
+    for (const contentType of [
+      `multipart/form-data; ${boundary}; charset=utf-8`,
+      `multipart/form-data; charset=utf-8; ${boundary}`,
+      `multipart/form-data;  ${boundary}`,
+      `multipart/form-data ; ${boundary}`,
+      `multipart/form-data; ${boundary};`,
+      `multipart/form-data; ${boundary}; x_y=1`,
+    ]) {
+      const res = await app.request('/post', {
+        method: 'POST',
+        body: await source.clone().arrayBuffer(),
+        headers: {
+          'content-type': contentType,
+        },
+      })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        foo: 'bar',
+      })
+    }
+  })
 
   it('Should return 400 response, for malformed content type header', async () => {
     const res = await app.request('http://localhost/post', {
@@ -437,6 +503,77 @@ describe('JSON and FormData', () => {
     expect(res.status).toBe(200)
     const data = await res.json()
     expect(data.form).toEqual({ foo: 'bar' })
+  })
+})
+
+describe('Content-Type with several media types', () => {
+  const app = new Hono()
+  app.post(
+    '/json',
+    validator('json', (value) => value),
+    (c) => c.json(c.req.valid('json'))
+  )
+  app.post(
+    '/form',
+    validator('form', (value) => value),
+    (c) => c.json(c.req.valid('form'))
+  )
+
+  it.each([
+    'application/json, application/json',
+    'text/plain, application/json',
+    'application/json", "application/json',
+  ])('Should return 400 for the json target with %s', async (contentType) => {
+    const res = await app.request('/json', {
+      method: 'POST',
+      body: JSON.stringify({ foo: 'bar' }),
+      headers: { 'Content-Type': contentType },
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it.each([
+    'application/x-www-form-urlencoded, application/x-www-form-urlencoded',
+    'text/plain, application/x-www-form-urlencoded',
+    'application/x-www-form-urlencoded", "application/x-www-form-urlencoded',
+  ])('Should return 400 for the form target with %s', async (contentType) => {
+    const res = await app.request('/form', {
+      method: 'POST',
+      body: 'foo=bar',
+      headers: { 'Content-Type': contentType },
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it('Should validate a multipart body whose quoted boundary has a comma', async () => {
+    const body = '--a,b\r\nContent-Disposition: form-data; name="foo"\r\n\r\nbar\r\n--a,b--\r\n'
+    const res = await app.request('/form', {
+      method: 'POST',
+      body,
+      headers: { 'Content-Type': 'multipart/form-data; boundary="a,b"' },
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ foo: 'bar' })
+  })
+
+  it('Should validate a JSON body with a comma after the media type', async () => {
+    const res = await app.request('/json', {
+      method: 'POST',
+      body: JSON.stringify({ foo: 'bar' }),
+      headers: { 'Content-Type': 'application/json; charset=utf-8, application/json' },
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ foo: 'bar' })
+  })
+
+  it('Should not take long for a long parameter of unclosed quotes', async () => {
+    const res = await app.request('/json', {
+      method: 'POST',
+      body: JSON.stringify({ foo: 'bar' }),
+      headers: { 'Content-Type': `application/json; a=${'\\"'.repeat(128 * 1024)}` },
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ foo: 'bar' })
   })
 })
 

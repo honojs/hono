@@ -658,6 +658,28 @@ describe('DOM', () => {
       expect(cleanup).toBeCalledTimes(1)
     })
 
+    it('ref function that returns a value other than a function', async () => {
+      let current: HTMLDivElement | null = null
+      const ref = vi.fn((element: HTMLDivElement | null) => (current = element))
+      const App = () => {
+        const [show, setShow] = useState(true)
+        return (
+          <>
+            {show && <div ref={ref} />}
+            <button onClick={() => setShow(false)}>remove</button>
+          </>
+        )
+      }
+      render(<App />, root)
+      expect(current).toBeInstanceOf(dom.window.HTMLDivElement)
+      root.querySelector('button')?.click()
+      await Promise.resolve()
+      expect(root.innerHTML).toBe('<button>remove</button>')
+      expect(ref).toBeCalledTimes(2)
+      expect(ref).toHaveBeenLastCalledWith(null)
+      expect(current).toBe(null)
+    })
+
     it('ref cleanup on ref prop change', async () => {
       const cleanup1 = vi.fn()
       const ref1 = vi.fn().mockReturnValue(cleanup1)
@@ -1061,6 +1083,63 @@ describe('DOM', () => {
       await Promise.resolve()
       expect(root.innerHTML).toBe('<div>1</div><div>Footer</div>')
       expect(insertBeforeSpy).not.toHaveBeenCalled()
+    })
+
+    it('should not move existing children when a child is added before a sibling', async () => {
+      let setItems: (items: string[]) => void = () => {}
+      const List = () => {
+        const [items, _setItems] = useState(['a', 'b'])
+        setItems = _setItems
+        return (
+          <>
+            {items.map((item) => (
+              <button key={item}>{item}</button>
+            ))}
+          </>
+        )
+      }
+      render(
+        <p>
+          <List />
+          <span>after</span>
+        </p>,
+        root
+      )
+      const [a, b] = root.querySelectorAll('button')
+
+      const insertBeforeSpy = vi.spyOn(dom.window.Node.prototype, 'insertBefore')
+      setItems(['a', 'b', 'c'])
+      await Promise.resolve()
+      expect(root.innerHTML).toBe(
+        '<p><button>a</button><button>b</button><button>c</button><span>after</span></p>'
+      )
+      expect(insertBeforeSpy.mock.calls.map(([node]) => node)).not.toContain(a)
+      expect(insertBeforeSpy.mock.calls.map(([node]) => node)).not.toContain(b)
+    })
+
+    it('should keep children before a sibling when they are reordered', async () => {
+      let setItems: (items: string[]) => void = () => {}
+      const List = () => {
+        const [items, _setItems] = useState([...'gdeafb'])
+        setItems = _setItems
+        return (
+          <>
+            {items.map((item) => (
+              <b key={item}>{item}</b>
+            ))}
+          </>
+        )
+      }
+      render(
+        <p>
+          <List />
+          <span>]</span>
+        </p>,
+        root
+      )
+      setItems([...'feagdb'])
+      await Promise.resolve()
+      expect(root.textContent).toBe('feagdb]')
     })
 
     it('should not call insertBefore for unchanged complex dom tree', async () => {
@@ -3326,6 +3405,149 @@ describe('DOM', () => {
       expect(root.innerHTML).toBe(
         '<div><div id="a"><p>1</p><button>+</button></div><div id="b"><p>1</p><button>+</button></div></div>'
       )
+    })
+  })
+
+  describe('keyed components that update in the same tick as a reorder', () => {
+    const setup = (initial: string[], Wrapper: FC<{ children?: Child }>) => {
+      let setItems: (items: string[]) => void = () => {}
+      const rowSetters: ((count: number) => void)[] = []
+      const Row = ({ label }: { label: string }) => {
+        const [count, setCount] = useState(0)
+        rowSetters.push(setCount)
+        return <li data-count={count}>{label}</li>
+      }
+      const List = () => {
+        const [items, set] = useState(initial)
+        setItems = set
+        return (
+          <Wrapper>
+            {items.map((label) => (
+              <Row key={label} label={label} />
+            ))}
+          </Wrapper>
+        )
+      }
+      render(<List />, root)
+      const updateRows = () => rowSetters.forEach((set, index) => set(index + 1))
+      return { setItems: (items: string[]) => setItems(items), updateRows }
+    }
+    const rows = () => [...root.querySelectorAll('li')].map((li) => li.textContent)
+    const wrappers: [string, FC<{ children?: Child }>][] = [
+      ['an element', ({ children }) => <ul>{children}</ul>],
+      ['a fragment', ({ children }) => <>{children}</>],
+    ]
+
+    describe.each(wrappers)('inside %s', (_, Wrapper) => {
+      it.each([
+        [
+          ['x', 'a', 'c'],
+          ['a', 'c', 'x'],
+        ],
+        [
+          ['a', 'b', 'c', 'd'],
+          ['d', 'c', 'b', 'a'],
+        ],
+        [
+          ['a', 'b', 'c', 'd'],
+          ['b', 'c', 'd', 'a'],
+        ],
+        [
+          ['a', 'b', 'c', 'd'],
+          ['c', 'a', 'd', 'b'],
+        ],
+        [
+          ['a', 'b', 'c'],
+          ['c', 'b', 'a'],
+        ],
+      ])('reorders %j to %j', (before, after) => {
+        const { setItems, updateRows } = setup(before, Wrapper)
+        flushSync(() => {
+          setItems(after)
+          updateRows()
+        })
+        expect(rows()).toEqual(after)
+        expect([...root.querySelectorAll('li')].map((li) => li.getAttribute('data-count'))).toEqual(
+          after.map((label) => String(before.indexOf(label) + 1))
+        )
+      })
+    })
+
+    it('keeps the order when the updates are only scheduled in the same tick', async () => {
+      const { setItems, updateRows } = setup(['x', 'a', 'c'], ({ children }) => <ul>{children}</ul>)
+      setItems(['a', 'c', 'x'])
+      updateRows()
+      await Promise.resolve()
+      expect(rows()).toEqual(['a', 'c', 'x'])
+    })
+
+    it('keeps the order when the rows update before the list', () => {
+      const { setItems, updateRows } = setup(['x', 'a', 'c'], ({ children }) => <ul>{children}</ul>)
+      flushSync(() => {
+        updateRows()
+        setItems(['a', 'c', 'x'])
+      })
+      expect(rows()).toEqual(['a', 'c', 'x'])
+    })
+  })
+
+  describe('skipped components after a reorder', () => {
+    it('updates a memo component in its new place', () => {
+      const update: Record<string, (n: number) => void> = {}
+      let setItems: (items: string[]) => void = () => {}
+      const Row = memo(({ id }: { id: string }) => {
+        const [n, setN] = useState(0)
+        update[id] = setN
+        return (
+          <li>
+            {id}
+            {n}
+          </li>
+        )
+      })
+      const List = () => {
+        const [items, set] = useState(['a', 'b', 'c'])
+        setItems = set
+        return (
+          <ul>
+            {items.map((id) => (
+              <Row key={id} id={id} />
+            ))}
+          </ul>
+        )
+      }
+      render(<List />, root)
+      flushSync(() => setItems(['c', 'b', 'a']))
+      expect(root.textContent).toBe('c0b0a0')
+      flushSync(() => update.b(1))
+      expect(root.textContent).toBe('c0b1a0')
+    })
+
+    it('inserts an element before a memo component that follows the reordered list', () => {
+      const show: Record<string, (v: boolean) => void> = {}
+      let setItems: (items: string[]) => void = () => {}
+      const Item = ({ id }: { id: string }) => {
+        const [visible, setVisible] = useState(false)
+        show[id] = setVisible
+        return visible ? <li>{id}</li> : null
+      }
+      const Footer = memo(() => <li>end</li>)
+      const List = () => {
+        const [items, set] = useState(['a', 'b', 'c'])
+        setItems = set
+        return (
+          <ul>
+            {items.map((id) => (
+              <Item key={id} id={id} />
+            ))}
+            <Footer />
+          </ul>
+        )
+      }
+      render(<List />, root)
+      flushSync(() => setItems(['a', 'c', 'b']))
+      flushSync(() => show.a(true))
+      expect(root.innerHTML).toBe('<ul><li>a</li><li>end</li></ul>')
     })
   })
 

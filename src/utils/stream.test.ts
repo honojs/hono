@@ -209,4 +209,60 @@ describe('StreamingApi', () => {
       process.off('unhandledRejection', unhandled)
     }
   })
+
+  it('onAbort() calls a listener added after abort() right away, only once', () => {
+    const { readable, writable } = new TransformStream()
+    const api = new StreamingApi(writable, readable)
+    const handleAbort = vi.fn()
+    api.abort()
+    api.onAbort(handleAbort)
+    expect(handleAbort).toHaveBeenCalledOnce()
+    api.abort()
+    expect(handleAbort).toHaveBeenCalledOnce()
+  })
+
+  it('onAbort() calls a listener added by another abort listener only once', () => {
+    const { readable, writable } = new TransformStream()
+    const api = new StreamingApi(writable, readable)
+    const handleAbort = vi.fn()
+    api.onAbort(() => api.onAbort(handleAbort))
+    api.abort()
+    expect(handleAbort).toHaveBeenCalledOnce()
+  })
+
+  it('onAbort() ignores an error and a rejection of a listener added after abort()', async () => {
+    const { readable, writable } = new TransformStream()
+    const api = new StreamingApi(writable, readable)
+    const throwing = vi.fn(() => {
+      throw new Error('cleanup failed')
+    })
+    const rejecting = vi.fn(async () => {
+      throw new Error('async cleanup failed')
+    })
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      api.abort()
+      expect(() => api.onAbort(throwing)).not.toThrow()
+      api.onAbort(rejecting)
+      expect(throwing).toHaveBeenCalledOnce()
+      expect(rejecting).toHaveBeenCalledOnce()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
+  it('onAbort() does not call a listener added after a normal close()', async () => {
+    const { readable, writable } = new TransformStream()
+    const api = new StreamingApi(writable, readable)
+    const handleAbort = vi.fn()
+    const reader = api.responseReadable.getReader()
+    await api.close()
+    await reader.read()
+    api.onAbort(handleAbort)
+    await reader.cancel()
+    expect(handleAbort).not.toHaveBeenCalled()
+  })
 })

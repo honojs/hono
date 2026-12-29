@@ -56,17 +56,15 @@ export const isValidAttributeName = (name: string): boolean => {
   }
   for (let i = 0; i < len; i++) {
     const c = name.charCodeAt(i)
-    if (
-      !(
-        (c >= 0x61 && c <= 0x7a) || // a-z
-        (c >= 0x41 && c <= 0x5a) || // A-Z
-        (c >= 0x30 && c <= 0x39) || // 0-9
-        c === 0x2d || // -
-        c === 0x5f || // _
-        c === 0x2e || // .
-        c === 0x3a // :
-      )
-    ) {
+    if (!(
+      (c >= 0x61 && c <= 0x7a) || // a-z
+      (c >= 0x41 && c <= 0x5a) || // A-Z
+      (c >= 0x30 && c <= 0x39) || // 0-9
+      c === 0x2d || // -
+      c === 0x5f || // _
+      c === 0x2e || // .
+      c === 0x3a // :
+    )) {
       // non-fast-path character found — fall back to regex for the full name
       if (!invalidAttributeNameCharRe.test(name)) {
         cacheValidName(validAttributeNameCache, validAttributeNameCacheMax, name)
@@ -95,15 +93,13 @@ const isValidStylePropertyName = (name: string): boolean => {
   }
   for (let i = 0; i < len; i++) {
     const c = name.charCodeAt(i)
-    if (
-      !(
-        (c >= 0x61 && c <= 0x7a) || // a-z
-        (c >= 0x41 && c <= 0x5a) || // A-Z
-        (c >= 0x30 && c <= 0x39) || // 0-9
-        c === 0x2d || // -
-        c === 0x5f // _
-      )
-    ) {
+    if (!(
+      (c >= 0x61 && c <= 0x7a) || // a-z
+      (c >= 0x41 && c <= 0x5a) || // A-Z
+      (c >= 0x30 && c <= 0x39) || // 0-9
+      c === 0x2d || // -
+      c === 0x5f // _
+    )) {
       // non-fast-path character found — fall back to regex for the full name
       if (!invalidStylePropertyNameCharRe.test(name)) {
         cacheValidName(validStylePropertyNameCache, validStylePropertyNameCacheMax, name)
@@ -185,7 +181,7 @@ export const styleObjectForEach = (
     let value: string
     if (typeof v === 'number') {
       value = !key.match(
-        /^(?:a|border-im|column(?:-c|s)|flex(?:$|-[^b])|grid-(?:ar|[^a])|font-w|li|or|sca|st|ta|wido|z)|ty$/
+        /^(?:a|border-im|column(?:-c|s)|flex(?:$|-[^b])|grid-(?!.*gap)(?:ar|[^a])|font-w|li|or|sca|st|ta|wido|z)|ty$/
       )
         ? `${v}px`
         : `${v}`

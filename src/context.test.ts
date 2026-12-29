@@ -1,3 +1,5 @@
+import { expectTypeOf } from 'vitest'
+import type { CloudflareAccessContext, CloudflareAccessIdentity, ExecutionContext } from './context'
 import { Context } from './context'
 import { setCookie } from './helper/cookie'
 
@@ -37,6 +39,16 @@ const makeResponseHeaderImmutable = (res: Response) => {
   return res
 }
 
+describe('ExecutionContext', () => {
+  it('types Cloudflare Access authentication information', () => {
+    expectTypeOf<ExecutionContext['access']>().toEqualTypeOf<CloudflareAccessContext | undefined>()
+    expectTypeOf<Awaited<ReturnType<CloudflareAccessContext['getIdentity']>>>().toEqualTypeOf<
+      CloudflareAccessIdentity | undefined
+    >()
+    expectTypeOf<CloudflareAccessIdentity['email']>().toEqualTypeOf<string | undefined>()
+  })
+})
+
 describe('Context', () => {
   const req = new Request('http://localhost/')
 
@@ -59,6 +71,14 @@ describe('Context', () => {
     expect(res.status).toBe(404)
     expect(res.headers.get('Content-Type')).toMatch(/^text\/plain/)
     expect(await res.text()).toBe('not found')
+  })
+
+  it('c.json() - not JSON serializable', () => {
+    expect(() => c.json(undefined)).toThrow(new TypeError('Value is not JSON serializable'))
+    expect(() => c.json(() => {})).toThrow(TypeError)
+    expect(() => c.json(Symbol('s'))).toThrow(TypeError)
+    const res = c.json({ a: undefined, b: null })
+    expect(res.status).toBe(200)
   })
 
   it('c.json()', async () => {
@@ -492,6 +512,15 @@ describe('Context header', () => {
     expect(c.finalized).toBe(true)
     c.header('X-Custom', 'Message')
     expect(c.res.headers.get('X-Custom')).toBe('Message')
+  })
+
+  it('Should be able to set headers after the response body is consumed', async () => {
+    c.res = new Response('bar')
+    expect(await c.res.text()).toBe('bar')
+    c.header('X-Custom', 'Message')
+    c.res = c.text('alternative')
+    expect(c.res.headers.get('X-Custom')).toBe('Message')
+    expect(await c.res.text()).toBe('alternative')
   })
 
   it('Should handle headers with array values correctly', async () => {

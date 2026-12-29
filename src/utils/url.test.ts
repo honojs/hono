@@ -1,11 +1,10 @@
+import { Hono } from '../hono'
 import {
-  checkOptionalParameter,
   getPath,
   getPathNoStrict,
   getPattern,
   getQueryParam,
   getQueryParams,
-  getQueryStrings,
   mergePath,
   splitPath,
   splitRoutingPath,
@@ -49,6 +48,16 @@ describe('url', () => {
     expect(ps).toStrictEqual(['users', ':dept{\\d+}', ':@name{[0-9a-zA-Z_-]{3,10}}'])
   })
 
+  it.each([
+    ['/x/:prefix{a{2}/b}/x', ['x', ':prefix{a{2}/b}', 'x']],
+    [
+      '/:first{[a-z]{1,3}/b}/:second{[0-9]{2,}/c}',
+      [':first{[a-z]{1,3}/b}', ':second{[0-9]{2,}/c}'],
+    ],
+  ])('Should preserve regex quantifiers and slashes when splitting %s', (path, expected) => {
+    expect(splitRoutingPath(path)).toStrictEqual(expected)
+  })
+
   describe('getPattern', () => {
     it('no pattern', () => {
       const res = getPattern('id')
@@ -72,12 +81,12 @@ describe('url', () => {
 
     it('regex pattern', () => {
       const res = getPattern(':id{[0-9]+}')
-      expect(res).toEqual([':id{[0-9]+}', 'id', /^[0-9]+$/])
+      expect(res).toEqual([':id{[0-9]+}', 'id', /^(?:[0-9]+)$/])
     })
 
     it('regex pattern with next', () => {
       const res = getPattern(':id{[0-9]+}', 'next')
-      expect(res).toEqual([':id{[0-9]+}#next', 'id', /^[0-9]+(?=\/next)/])
+      expect(res).toEqual([':id{[0-9]+}#next', 'id', /^(?:[0-9]+)(?=\/next)/])
     })
 
     it('wildcard', () => {
@@ -126,6 +135,17 @@ describe('url', () => {
       expect(getPath(new Request(url))).toBe(new URL(url).pathname)
     })
 
+    it.each([
+      ['/public/admin/secret', '/public/admin/secret'],
+      ['/a/admin', '/a/admin'],
+      ['/a:b/admin/secret', '/a:b/admin/secret'],
+      ['/public/admin?name=foo#section', '/public/admin'],
+      ['/public/%61dmin', '/public/admin'],
+      ['/', '/'],
+    ])('getPath - URL without the scheme and the host - %s', (url, expected) => {
+      expect(getPath({ url } as Request)).toBe(expected)
+    })
+
     it('getPath - with fragment', () => {
       let path = getPath(new Request('https://example.com/users/#user-list'))
       expect(path).toBe('/users/')
@@ -171,22 +191,42 @@ describe('url', () => {
       path = getPath(new Request('https://example.com/issue%23123'))
       expect(path).toBe('/issue%23123')
     })
-  })
 
-  describe('getQueryStrings', () => {
-    it('getQueryStrings', () => {
-      let qs = getQueryStrings('https://example.com/hello?name=foo&name=bar&age=20')
-      expect(qs).toBe('?name=foo&name=bar&age=20')
-      qs = getQueryStrings('https://example.com/hello?')
-      expect(qs).toBe('?')
-      qs = getQueryStrings('https://example.com/hello')
-      expect(qs).toBe('')
-      qs = getQueryStrings('https://example.com/hello?name=foo&name=bar&age=20#hash')
-      expect(qs).toBe('?name=foo&name=bar&age=20')
-      qs = getQueryStrings('https://example.com/hello#?name=probe')
-      expect(qs).toBe('')
-      qs = getQueryStrings('https://example.com/hello?name=foo%23bar#hash')
-      expect(qs).toBe('?name=foo%23bar')
+    it.each([
+      ['/100%', '/100%'],
+      ['/100%foo', '/100%foo'],
+      ['/bad%/ok%20here', '/bad%/ok here'],
+      ['/x%8%36%C3%A9/tail', '/x%2586é/tail'],
+      ['/ad%8F%25min/secret', '/ad%8F%25min/secret'],
+      ['/ad%8F%2525min/secret', '/ad%8F%2525min/secret'],
+      ['/%%36%31dmin/secret', '/%2561dmin/secret'],
+      ['/public/%%32%65%%32%65/admin', '/public/%252e%252e/admin'],
+      ['/foo%252Fbar', '/foo%252Fbar'],
+    ])('getPath - %s remains stable after forwarding', (input, expected) => {
+      const request = new Request(`https://example.com${input}`)
+      const path = getPath(request)
+      expect(path).toBe(expected)
+
+      const url = new URL(request.url)
+      url.pathname = path
+      expect(getPath(new Request(url))).toBe(path)
+    })
+
+    it.each([
+      ['/100%', '/100%'],
+      ['/%%36%31dmin/secret', '/%2561dmin/secret'],
+    ])('getPath - %s does not require a parsable authority', (input, expected) => {
+      const request = { url: `http://example.com:99999${input}` } as Request
+      expect(getPath(request)).toBe(expected)
+    })
+
+    it('getPath - keeps a route containing a literal percent reachable', async () => {
+      const app = new Hono()
+      app.get('/100%', (c) => c.text('matched'))
+
+      const res = await app.request('/100%')
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('matched')
     })
   })
 
@@ -201,6 +241,11 @@ describe('url', () => {
     it('getPathNoStrict - return `/` even if strict is false', () => {
       const path = getPathNoStrict(new Request('https://example.com/'))
       expect(path).toBe('/')
+    })
+
+    it('getPathNoStrict - removes exactly one trailing slash', () => {
+      expect(getPathNoStrict(new Request('https://example.com/hello//'))).toBe('/hello/')
+      expect(getPathNoStrict(new Request('https://example.com//'))).toBe('/')
     })
   })
 
@@ -235,32 +280,34 @@ describe('url', () => {
     })
   })
 
-  describe('checkOptionalParameter', () => {
-    it('checkOptionalParameter', () => {
-      expect(checkOptionalParameter('/api/animals/:type?')).toEqual([
-        '/api/animals',
-        '/api/animals/:type',
-      ])
-      expect(checkOptionalParameter('/api/animals/type?')).toBeNull()
-      expect(checkOptionalParameter('/api/animals/:type')).toBeNull()
-      expect(checkOptionalParameter('/api/animals')).toBeNull()
-      expect(checkOptionalParameter('/api/:animals?/type')).toBeNull()
-      expect(checkOptionalParameter('/api/animals/:type?/')).toBeNull()
-      expect(checkOptionalParameter('/:optional?')).toEqual(['/', '/:optional'])
-      expect(checkOptionalParameter('/v1/leaderboard/:version?/:platform?')).toEqual([
-        '/v1/leaderboard',
-        '/v1/leaderboard/:version',
-        '/v1/leaderboard/:version/:platform',
-      ])
-      expect(checkOptionalParameter('/api/:version/animal/:type?')).toEqual([
-        '/api/:version/animal',
-        '/api/:version/animal/:type',
-      ])
-      expect(checkOptionalParameter('/api/:id{[0-9]?}?')).toEqual(['/api', '/api/:id{[0-9]?}'])
-    })
-  })
-
   describe('getQueryParam', () => {
+    it.each([
+      ['item%5B%5D=first&item[]=second', 'item[]', 'first'],
+      ['item[]=first&item%5B%5D=second', 'item[]', 'first'],
+      ['%6eame=first&name=second', 'name', 'first'],
+      ['name=first&%6eame=second', 'name', 'first'],
+      ['name0=other&%6eame=first&name=second', 'name', 'first'],
+      ['%6eame=&name=second', 'name', ''],
+      ['%6eame&name=second', 'name', ''],
+      ['name+with+spaces=first&name with spaces=second', 'name with spaces', 'first'],
+    ])('returns the first decoded match for %s', (query, key, expected) => {
+      const url = `http://example.com/?${query}`
+      expect(getQueryParam(url, key)).toBe(expected)
+      expect(getQueryParam(url)).toHaveProperty([key], expected)
+      expect(getQueryParams(url, key)).toEqual([expected, 'second'])
+    })
+
+    it.each([
+      ['a&b=3', 'a&b', undefined],
+      ['a=b=3', 'a=b', undefined],
+      ['a%26b=3', 'a&b', '3'],
+      ['a%3Db=3', 'a=b', '3'],
+    ])('does not match a key across separators for %s', (query, key, expected) => {
+      const url = `http://example.com/?${query}`
+      expect(getQueryParam(url, key)).toBe(expected)
+      expect(getQueryParams(url, key)).toEqual(expected === undefined ? undefined : [expected])
+    })
+
     it('Parse URL query strings', () => {
       expect(getQueryParam('http://example.com/?name=hey', 'name')).toBe('hey')
       expect(getQueryParam('http://example.com/?name=hey#fragment', 'name')).toBe('hey')

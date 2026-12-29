@@ -7,6 +7,6 @@ export {
   detectFromPath,
   detectFromQuery,
 } from './language'
-declare module '../..' {
+declare module '../../context' {
   interface ContextVariableMap extends LanguageVariables {}
 }

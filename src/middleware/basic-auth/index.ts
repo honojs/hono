@@ -8,6 +8,7 @@ import { HTTPException } from '../../http-exception'
 import type { MiddlewareHandler } from '../../types'
 import { auth } from '../../utils/basic-auth'
 import { timingSafeEqual } from '../../utils/buffer'
+import type { StringHashFunction } from '../../utils/buffer'
 
 type MessageFunction = (c: Context) => string | object | Promise<string | object>
 
@@ -16,14 +17,14 @@ type BasicAuthOptions =
       username: string
       password: string
       realm?: string
-      hashFunction?: Function
+      hashFunction?: StringHashFunction
       invalidUserMessage?: string | object | MessageFunction
       onAuthSuccess?: (c: Context, username: string) => void | Promise<void>
     }
   | {
       verifyUser: (username: string, password: string, c: Context) => boolean | Promise<boolean>
       realm?: string
-      hashFunction?: Function
+      hashFunction?: StringHashFunction
       invalidUserMessage?: string | object | MessageFunction
       onAuthSuccess?: (c: Context, username: string) => void | Promise<void>
     }
@@ -37,10 +38,11 @@ type BasicAuthOptions =
  * @param {string} options.username - The username for authentication.
  * @param {string} options.password - The password for authentication.
  * @param {string} [options.realm="Secure Area"] - The realm attribute for the WWW-Authenticate header.
- * @param {Function} [options.hashFunction] - The hash function used for secure comparison.
+ * @param {StringHashFunction} [options.hashFunction] - The hash function used for secure comparison.
  * @param {Function} [options.verifyUser] - The function to verify user credentials.
  * @param {string | object | MessageFunction} [options.invalidUserMessage="Unauthorized"] - The invalid user message.
  * @param {Function} [options.onAuthSuccess] - Callback function called on successful authentication.
+ * @param {...{ username: string; password: string }} [users] - Additional user credentials.
  * @returns {MiddlewareHandler} The middleware handler function.
  * @throws {HTTPException} If neither "username and password" nor "verifyUser" options are provided.
  *
@@ -102,6 +104,12 @@ export const basicAuth = (
     users.unshift({ username: options.username, password: options.password })
   }
 
+  for (const user of users) {
+    if (typeof user.username !== 'string' || typeof user.password !== 'string') {
+      throw new Error('basic auth middleware requires "username" and "password" to be strings')
+    }
+  }
+
   return async function basicAuth(ctx, next) {
     const requestUser = auth(ctx.req.raw)
     if (requestUser) {
@@ -132,7 +140,7 @@ export const basicAuth = (
     // Invalid user.
     const status = 401
     const headers = {
-      'WWW-Authenticate': 'Basic realm="' + options.realm?.replace(/"/g, '\\"') + '"',
+      'WWW-Authenticate': 'Basic realm="' + options.realm?.replace(/[\\"]/g, '\\$&') + '"',
     }
     const responseMessage =
       typeof options.invalidUserMessage === 'function'

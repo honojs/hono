@@ -1,7 +1,12 @@
 import { raw } from '../helper/html'
 import { escapeToBuffer, resolveCallbackSync, stringBufferToString } from '../utils/html'
-import type { HtmlEscaped, HtmlEscapedString, StringBufferWithCallbacks } from '../utils/html'
-import { DOM_RENDERER, DOM_MEMO } from './constants'
+import type {
+  HtmlEscaped,
+  HtmlEscapedString,
+  StringBuffer,
+  StringBufferWithCallbacks,
+} from '../utils/html'
+import { DOM_RENDERER, DOM_MEMO, RENDERED_JSX, SIGNAL, signalHook } from './constants'
 import {
   captureRenderContext,
   createContext,
@@ -12,10 +17,7 @@ import {
 import type { Context } from './context'
 import { domRenderers } from './intrinsic-element/common'
 import * as intrinsicElementTags from './intrinsic-element/components'
-import type {
-  JSX as HonoJSX,
-  IntrinsicElements as IntrinsicElementsDefined,
-} from './intrinsic-elements'
+import type { JSX as HonoJSX } from './intrinsic-elements'
 import {
   isValidAttributeName,
   isValidTagName,
@@ -25,17 +27,34 @@ import {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Props = Record<string, any>
-type FunctionComponentResult =
-  | HtmlEscapedString
-  | Child[]
-  | Promise<HtmlEscapedString | Child[]>
-  | null
+// what a component may return, sync or async: anything a child can be
+type FunctionComponentValue = HtmlEscapedString | Child
+type FunctionComponentResult = FunctionComponentValue | Promise<FunctionComponentValue>
 export type FC<P = Props> = {
   (props: P): FunctionComponentResult
   defaultProps?: Partial<P> | undefined
   displayName?: string | undefined
 }
 export type DOMAttributes = HonoJSX.HTMLAttributes
+
+// The shape of a signal created by `hono/jsx/signal`. The renderers depend only on this shape.
+export type SignalLike<T = unknown> = {
+  readonly value: T
+  peek(): T
+  subscribe(fn: (value: T) => void): () => void
+  readonly [SIGNAL]: true
+}
+type SignalChild = SignalLike<string | number | boolean | null | undefined>
+const readSignal = <T>(signal: SignalLike<T>): T =>
+  signalHook.r ? signalHook.r(() => signal.value) : signal.value
+type WithSignal<T> = {
+  [K in keyof T]: K extends 'children' | 'ref' | 'dangerouslySetInnerHTML' | `on${string}`
+    ? T[K]
+    : T[K] | SignalLike<T[K]>
+}
+type IntrinsicElementsWithSignal = {
+  [K in keyof HonoJSX.IntrinsicElements]: WithSignal<HonoJSX.IntrinsicElements[K]>
+}
 
 // eslint-disable-next-line @typescript-eslint/no-namespace
 export namespace JSX {
@@ -44,7 +63,9 @@ export namespace JSX {
   export interface ElementChildrenAttribute {
     children: Child
   }
-  export interface IntrinsicElements extends IntrinsicElementsDefined {
+  // `HonoJSX.IntrinsicElements`, not the top-level alias: the bundled dts emit renames the namespace
+  // import correctly but drops an import alias that collides with this member name (TS2310).
+  export interface IntrinsicElements extends IntrinsicElementsWithSignal {
     [tagName: string]: Props
   }
   export interface IntrinsicAttributes {
@@ -82,7 +103,7 @@ const emptyTags = [
   'track',
   'wbr',
 ]
-export const booleanAttributes = [
+export const booleanAttributes = new Set([
   'allowfullscreen',
   'async',
   'autofocus',
@@ -109,7 +130,10 @@ export const booleanAttributes = [
   'required',
   'reversed',
   'selected',
-]
+  'shadowrootclonable',
+  'shadowrootdelegatesfocus',
+  'shadowrootserializable',
+])
 
 type SuspendedContext = <T>(callback: () => T) => T
 
@@ -121,7 +145,8 @@ const resolveFunctionComponentResult = (
     if (
       typeof resolved !== 'string' &&
       !Array.isArray(resolved) &&
-      !(resolved instanceof JSXNode)
+      !(resolved instanceof JSXNode) &&
+      !(resolved as SignalChild)?.[SIGNAL]
     ) {
       return resolved
     }
@@ -135,6 +160,79 @@ const resolveFunctionComponentResult = (
     }
     return suspendedContext ? suspendedContext(render) : runWithRenderContext(render)
   })
+
+// Rendered JSX is escaped for use as child content, but still contains markup.
+export const markRenderedJSX = (value: HtmlEscapedString): HtmlEscapedString => {
+  ;(value as unknown as Record<symbol, boolean>)[RENDERED_JSX] = true
+  return value
+}
+
+const isEscapedAttribute = (value: unknown): value is HtmlEscapedString =>
+  value instanceof String && (value as unknown as HtmlEscaped).isEscaped && !(RENDERED_JSX in value)
+
+const objectToAttributeString = (v: object): string | Promise<string> => {
+  const s = v.toString() as string | Promise<string>
+  return s instanceof Promise ? s.then(String) : String(s)
+}
+
+export const attributeToBuffer = (
+  buffer: StringBuffer,
+  prefix: string,
+  key: string,
+  v: unknown,
+  tag?: string
+): void => {
+  // refs only make sense in the DOM
+  if (key === 'ref' || v === null || v === undefined) {
+    return
+  }
+  if (typeof v === 'boolean' && booleanAttributes.has(key)) {
+    if (v) {
+      buffer[0] += `${prefix}${key}=""`
+    }
+    return
+  }
+  if (typeof v === 'function') {
+    if (!key.startsWith('on')) {
+      throw new Error(
+        `Invalid prop '${key}' of type 'function' supplied to ${tag ? `'${tag}'` : 'a JSX element'}.`
+      )
+    }
+    // maybe event handler for client components, just ignore in server components
+    return
+  }
+
+  buffer[0] += `${prefix}${key}="`
+  if (key === 'style' && typeof v === 'object') {
+    // object to style strings
+    let styleStr = ''
+    styleObjectForEach(v as Record<string, unknown>, (property, value) => {
+      if (value != null) {
+        styleStr += `${styleStr ? ';' : ''}${property}:${value}`
+      }
+    })
+    escapeToBuffer(styleStr, buffer)
+  } else if (typeof v === 'string') {
+    escapeToBuffer(v, buffer)
+  } else if (typeof v === 'number' || isEscapedAttribute(v)) {
+    buffer[0] += `${v}`
+  } else {
+    const s =
+      v instanceof Promise
+        ? v.then((r) =>
+            typeof r === 'object' && r !== null && !isEscapedAttribute(r)
+              ? objectToAttributeString(r)
+              : r
+          )
+        : objectToAttributeString(v as object)
+    if (s instanceof Promise) {
+      buffer.unshift('"', s)
+      return
+    }
+    escapeToBuffer(s, buffer)
+  }
+  buffer[0] += '"'
+}
 
 const childrenToStringToBuffer = (children: Child[], buffer: StringBufferWithCallbacks): void => {
   for (let i = 0, len = children.length; i < len; i++) {
@@ -156,9 +254,10 @@ const childrenToStringToBuffer = (children: Child[], buffer: StringBufferWithCal
       }
     } else if (child instanceof Promise) {
       buffer.unshift('', child)
-    } else {
-      // `child` type is `Child[]`, so stringify recursively
+    } else if (Array.isArray(child)) {
       childrenToStringToBuffer(child, buffer)
+    } else if ((child as SignalLike)[SIGNAL]) {
+      childrenToStringToBuffer([readSignal(child as SignalLike<Child>)], buffer)
     }
   }
 }
@@ -171,6 +270,7 @@ export type Child =
   | null
   | undefined
   | boolean
+  | SignalChild
   | Child[]
 
 export const renderChildren = (children: Child[]): HtmlEscapedString | Promise<HtmlEscapedString> =>
@@ -232,7 +332,7 @@ export class JSXNode implements HtmlEscaped {
         ? 'callbacks' in buffer
           ? resolveCallbackSync(raw(buffer[0], buffer.callbacks)).toString()
           : buffer[0]
-        : stringBufferToString(buffer, buffer.callbacks)
+        : stringBufferToString(buffer, buffer.callbacks).then(markRenderedJSX)
     }
     return runWithRenderContext(render)
   }
@@ -253,49 +353,24 @@ export class JSXNode implements HtmlEscaped {
       if (!isValidAttributeName(key)) {
         continue
       }
+      if (typeof v === 'object' && v !== null && v[SIGNAL]) {
+        v = readSignal(v)
+      }
       if (key === 'children') {
         // skip children
-      } else if (key === 'style' && typeof v === 'object') {
-        // object to style strings
-        let styleStr = ''
-        styleObjectForEach(v, (property, value) => {
-          if (value != null) {
-            styleStr += `${styleStr ? ';' : ''}${property}:${value}`
-          }
-        })
-        buffer[0] += ' style="'
-        escapeToBuffer(styleStr, buffer)
-        buffer[0] += '"'
-      } else if (typeof v === 'string') {
-        buffer[0] += ` ${key}="`
-        escapeToBuffer(v, buffer)
-        buffer[0] += '"'
-      } else if (v === null || v === undefined) {
-        // Do nothing
-      } else if (typeof v === 'number' || (v as HtmlEscaped).isEscaped) {
-        buffer[0] += ` ${key}="${v}"`
-      } else if (typeof v === 'boolean' && booleanAttributes.includes(key)) {
-        if (v) {
-          buffer[0] += ` ${key}=""`
-        }
-      } else if (key === 'dangerouslySetInnerHTML') {
+      } else if (
+        key === 'dangerouslySetInnerHTML' &&
+        typeof v === 'object' &&
+        v !== null &&
+        '__html' in v
+      ) {
         if (children.length > 0) {
           throw new Error('Can only set one of `children` or `props.dangerouslySetInnerHTML`.')
         }
 
         children = [raw(v.__html)]
-      } else if (v instanceof Promise) {
-        buffer[0] += ` ${key}="`
-        buffer.unshift('"', v)
-      } else if (typeof v === 'function') {
-        if (!key.startsWith('on') && key !== 'ref') {
-          throw new Error(`Invalid prop '${key}' of type 'function' supplied to '${tag}'.`)
-        }
-        // maybe event handler for client components, just ignore in server components
       } else {
-        buffer[0] += ` ${key}="`
-        escapeToBuffer(v.toString(), buffer)
-        buffer[0] += '"'
+        attributeToBuffer(buffer, ' ', key, v, tag)
       }
     }
 
@@ -321,7 +396,10 @@ class JSXFunctionNode extends JSXNode {
       props.children = children.length === 1 ? children[0] : children
     }
 
-    const res = (this.tag as Function).call(null, props)
+    const run = signalHook.r
+    const res = run
+      ? run(() => (this.tag as Function).call(null, props))
+      : (this.tag as Function).call(null, props)
 
     if (typeof res === 'boolean' || res == null) {
       // boolean or null or undefined
@@ -335,8 +413,8 @@ class JSXFunctionNode extends JSXNode {
       }
     } else if (res instanceof JSXNode) {
       res.toStringToBuffer(buffer)
-    } else if (Array.isArray(res)) {
-      childrenToStringToBuffer(res, buffer)
+    } else if (Array.isArray(res) || res[SIGNAL]) {
+      childrenToStringToBuffer([res], buffer)
     } else if (typeof res === 'number' || (res as HtmlEscaped).isEscaped) {
       buffer[0] += res
       if (res.callbacks) {
@@ -478,7 +556,7 @@ export const cloneElement = <T extends JSXNode | JSX.Element>(
     childrenToClone = children
   } else {
     const c = (element as JSXNode).props.children
-    childrenToClone = Array.isArray(c) ? c : [c]
+    childrenToClone = c !== undefined ? (Array.isArray(c) ? c : [c]) : []
   }
   return jsx(
     (element as JSXNode).tag,

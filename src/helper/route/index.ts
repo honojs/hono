@@ -23,7 +23,7 @@ import { getPattern, splitRoutingPath } from '../../utils/url'
  *       path,
  *       ' '.repeat(Math.max(10 - path.length, 0)),
  *       name,
- *       i === c.req.routeIndex ? '<- respond from here' : ''
+ *       i === c.req.routeIndex ? '<- this middleware' : ''
  *     )
  *   })
  * })
@@ -45,7 +45,7 @@ export const matchedRoutes = (c: Context): RouterRoute[] =>
  * import { routePath } from 'hono/route'
  *
  * app.use('*', (c, next) => {
- *   console.log(routePath(c)) // '*'
+ *   console.log(routePath(c)) // '/*'
  *   console.log(routePath(c, -1)) // '/posts/:id'
  *   return next()
  * })
@@ -125,7 +125,10 @@ export const basePath = (c: Context, index?: number): string => {
       const pattern = getPattern(paths[i], paths[i + 1])
       if (pattern) {
         const re = pattern[2] === true || pattern === '*' ? /[^\/]+/ : pattern[2]
-        basePathLength += reqPath.substring(basePathLength + 1).match(re)?.[0].length || 0
+        const restPath = reqPath.substring(basePathLength + 1)
+        // like the router, fall back to matching only the current segment
+        const segment = restPath.split('/', 1)[0]
+        basePathLength += (restPath.match(re)?.[0] ?? (re.test(segment) ? segment : '')).length
       } else {
         basePathLength += paths[i].length
       }

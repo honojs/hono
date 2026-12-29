@@ -27,7 +27,12 @@ export async function fetchRP(fetchRes: Response | Promise<Response>): Promise<a
 
   if (hasBody) {
     const responseType = detectResponseType(_fetchRes)
-    _fetchRes._data = await _fetchRes[responseType]()
+    _fetchRes._data = await _fetchRes[_fetchRes.ok ? responseType : 'text']()
+    if (!_fetchRes.ok && responseType === 'json') {
+      try {
+        _fetchRes._data = JSON.parse(_fetchRes._data)
+      } catch {}
+    }
   }
 
   if (!_fetchRes.ok) {
@@ -85,7 +90,7 @@ function detectResponseType(response: Response): 'json' | 'text' {
   }
 
   // `_contentType` might look like: `application/json; charset=utf-8`, `text/plain`, so we get the first part before `;`
-  const contentType = _contentType.split(';').shift()!
+  const contentType = _contentType.split(';').shift()!.trim()
 
   if (jsonRegex.test(contentType)) {
     return 'json'

@@ -1,5 +1,6 @@
 import type { RunnerTestSuite } from 'vitest'
 import type { ParamIndexMap, Params, Router } from '../router'
+import { UnsupportedPathError } from '../router'
 
 const getSuiteHierarchy = (suite?: RunnerTestSuite) => {
   const res: RunnerTestSuite[] = []
@@ -10,6 +11,8 @@ const getSuiteHierarchy = (suite?: RunnerTestSuite) => {
   }
   return res
 }
+
+const lineTerminators = ['\n', '\r', '\u2028', '\u2029']
 
 export const runTest = ({
   skip = [],
@@ -29,7 +32,7 @@ export const runTest = ({
     beforeEach(({ task, skip: skipTask }) => {
       const suites = getSuiteHierarchy(task.suite)
       const name = [...suites.slice(2).map((s) => s.name), task.name].join(' > ')
-      const isSkip = skip.find((s) => s.tests.includes(name))
+      const isSkip = skip.find((s) => s.tests.some((t) => name === t || name.startsWith(`${t} > `)))
       if (isSkip) {
         console.log(`Skip: ${isSkip.reason}`)
         skipTask()
@@ -106,6 +109,118 @@ export const runTest = ({
       })
     })
 
+    describe('Wildcard', () => {
+      // Behaviour agreed in #5243. A wildcard with a non-empty prefix consumes zero or
+      // more characters and stays inside its own segment; a standalone `*` segment
+      // consumes at least one when a segment follows it. Either may consume the rest of
+      // the path, separators included, when it ends the route.
+      const cases: [route: string, path: string, shouldMatch: boolean][] = [
+        ['/x*/y', '/x/y', true],
+        ['/x*/y', '/xz/y', true],
+        ['/x*/y', '/xzz/y', true],
+        ['/x*/y', '/x/z/y', false],
+        ['/x*y', '/xy', false],
+        ['/x*y', '/xay', false],
+        ['/x*y/index', '/xy/index', false],
+        ['/x*y/index', '/xay/index', false],
+        ['/a/b*/c', '/a/b/c', true],
+        ['/a/b*/c', '/a/bz/c', true],
+        ['/a/b*/c', '/a/b/z/c', false],
+        ['/wild/*/card', '/wild//card', false],
+        ['/wild/*/card', '/wild/x/card', true],
+        ['/wild/*/card', '/wild/x/y/card', false],
+        ['/assets*', '/assets', true],
+        ['/assets*', '/assets123', true],
+        ['/assets*', '/assets/foo', true],
+        ['/x*/*', '/x', true],
+        ['/x*/*', '/xz', true],
+        ['/x*/*', '/xz/y', true],
+        ['/x*/*', '/x/y/z', true],
+        ['/foo/*/*', '/foo', false],
+        ['/foo/*/*', '/foo/', false],
+        ['/foo/*/*', '/foo//', false],
+        ['/foo/*/*', '/foo//bar', false],
+        ['/foo/*/*', '/foo//bar/baz', false],
+        ['/foo/*/*', '/foo/x', true],
+        ['/foo/*/*', '/foo/x/', true],
+        ['/foo/*/*', '/foo/x/y/z', true],
+      ]
+
+      for (const [route, path, shouldMatch] of cases) {
+        it(`${route} ${shouldMatch ? 'matches' : 'does not match'} ${path}`, async () => {
+          router.add('GET', route, 'wildcard')
+          const res = match('GET', path)
+          expect(res.length).toBe(shouldMatch ? 1 : 0)
+          if (shouldMatch) {
+            expect(res[0].handler).toEqual('wildcard')
+          }
+        })
+      }
+    })
+
+    describe('Path segment equal to a pattern token', () => {
+      it('Wildcard', async () => {
+        router.add('GET', '/a/*', 'wildcard')
+        const res = match('GET', '/a/*')
+        expect(res.length).toBe(1)
+        expect(res[0].handler).toEqual('wildcard')
+      })
+
+      it('Named parameter', async () => {
+        router.add('GET', '/a/:id', 'param')
+        const res = match('GET', '/a/:id')
+        expect(res.length).toBe(1)
+        expect(res[0].handler).toEqual('param')
+        expect(res[0].params['id']).toBe(':id')
+      })
+
+      it('Named parameters in every segment', async () => {
+        router.add('GET', '/:a/:b/:c', 'params')
+        const res = match('GET', '/:a/:b/:c')
+        expect(res.length).toBe(1)
+        expect(res[0].handler).toEqual('params')
+        expect(res[0].params['a']).toBe(':a')
+        expect(res[0].params['b']).toBe(':b')
+        expect(res[0].params['c']).toBe(':c')
+      })
+
+      it('Prefixed wildcard', async () => {
+        router.add('GET', '/a/foo*', 'prefixed')
+        const res = match('GET', '/a/foo*')
+        expect(res.length).toBe(1)
+        expect(res[0].handler).toEqual('prefixed')
+      })
+
+      it.each(['/x*/y', '/x*/y/z', '/x*/y*'])(
+        'Prefixed wildcard in a parent segment: %s',
+        (path) => {
+          router.add('GET', '/x*/y*/*', 'handler')
+          expect(match('GET', path)).toEqual([{ handler: 'handler', params: {} }])
+        }
+      )
+
+      it('Should preserve repeated handlers on overlapping wildcard routes', () => {
+        router.add('GET', '/x*/*', 'handler')
+        router.add('GET', '/x*/y*/*', 'handler')
+        expect(match('GET', '/x*/y')).toEqual([
+          { handler: 'handler', params: {} },
+          { handler: 'handler', params: {} },
+        ])
+      })
+
+      it('Named parameter with a trailing wildcard', async () => {
+        router.add('GET', '/a/:id/*', 'param wildcard')
+        const res = match('GET', '/a/:id')
+        expect(res.length).toBe(1)
+        expect(res[0].handler).toEqual('param wildcard')
+      })
+
+      it('Constrained parameter matches nothing', async () => {
+        router.add('GET', '/a/:id{[0-9]+}', 'constrained')
+        expect(match('GET', '/a/:id{[0-9]+}').length).toBe(0)
+      })
+    })
+
     describe('Complex', () => {
       it('Named Param', async () => {
         router.add('GET', '/entry/:id', 'get entry')
@@ -121,9 +236,12 @@ export const runTest = ({
 
       it('Wildcard', async () => {
         router.add('GET', '/wild/*/card', 'get wildcard')
-        const res = match('GET', '/wild/xxx/card')
+        let res = match('GET', '/wild/xxx/card')
         expect(res.length).toBe(1)
         expect(res[0].handler).toEqual('get wildcard')
+
+        res = match('GET', '/wild/xxx/card/')
+        expect(res.length).toBe(0)
       })
 
       it('Default', async () => {
@@ -149,6 +267,11 @@ export const runTest = ({
         expect(res.length).toBe(0)
         res = match('GET', '/post/123/123')
         expect(res.length).toBe(0)
+      })
+
+      it.each(lineTerminators)('Regexp dot does not match %j', (char) => {
+        router.add('GET', '/:id{.+}', 'pattern')
+        expect(match('GET', `/a${char}b`)).toEqual([])
       })
 
       it('Parameter with {.*} regexp', () => {
@@ -305,6 +428,22 @@ export const runTest = ({
         expect(res[0].params['id']).toBe('123')
       })
 
+      it('self with trailing static', () => {
+        router.add('GET', '/:id/:id/x', 'foo')
+        const res = match('GET', '/123/456/x')
+        expect(res.length).toBe(1)
+        expect(res[0].handler).toEqual('foo')
+        expect(res[0].params['id']).toBe('123')
+      })
+
+      it('self three times', () => {
+        router.add('GET', '/:id/:id/:id', 'foo')
+        const res = match('GET', '/1/2/3')
+        expect(res.length).toBe(1)
+        expect(res[0].handler).toEqual('foo')
+        expect(res[0].params['id']).toBe('1')
+      })
+
       it('parent', () => {
         router.add('GET', '/:id/:action', 'foo')
         router.add('GET', '/posts/:id', 'bar')
@@ -368,6 +507,10 @@ export const runTest = ({
         expect(res[2].handler).toEqual('/x')
         expect(res[3].handler).toEqual('/x/*')
       })
+
+      it.each(lineTerminators)('Matches a line terminator %j', (char) => {
+        expect(match('GET', `/a${char}b`).map(({ handler }) => handler)).toEqual(['/*', '*'])
+      })
     })
 
     describe('Suffix wildcard', () => {
@@ -429,6 +572,10 @@ export const runTest = ({
       it('GET /pathfoo', async () => {
         const res = match('GET', '/pathfoo')
         expect(res.length).toBe(0)
+      })
+
+      it.each(lineTerminators)('Matches a line terminator %j', (char) => {
+        expect(match('GET', `/path/a${char}b`)).toEqual([{ handler: 'path', params: {} }])
       })
     })
 
@@ -530,6 +677,26 @@ export const runTest = ({
         router.add('GET', '/a/*/b/*', 'b')
       })
 
+      it('GET /acme/x/y with a named parameter', async () => {
+        router = newRouter()
+        router.add('GET', '/:tenant/*/*', 'tenant')
+        const res = match('GET', '/acme/x/y')
+        expect(res.length).toBe(1)
+        expect(res[0].handler).toEqual('tenant')
+        expect(res[0].params['tenant']).toBe('acme')
+      })
+
+      it.each([
+        ['/foo/*/*', '/foo/x/y'],
+        ['/x*/*', '/xz/y'],
+        ['/x*/*', '/x/y'],
+      ])('%s matches %s', async (route, path) => {
+        router.add('GET', route, 'wildcard')
+        const res = match('GET', path)
+        expect(res.length).toBe(1)
+        expect(res[0].handler).toEqual('wildcard')
+      })
+
       it('GET /a/x/b', async () => {
         const res = match('GET', '/a/x/b')
         expect(res.length).toBe(1)
@@ -586,6 +753,25 @@ export const runTest = ({
         expect(res[0].handler).toEqual('result')
         expect(res[0].params['version']).toBeUndefined()
         expect(res[0].params['platform']).toBeUndefined()
+      })
+    })
+
+    describe('Optional parameter after a wildcard', () => {
+      it.each(['/files/*/:name?', '/x*/:id?'])('rejects %s', (path) => {
+        expect(() => {
+          router.add('GET', path, 'handler')
+          router.match('GET', '/files/a/b')
+        }).toThrow()
+      })
+    })
+
+    describe('Optional parameters at the root', () => {
+      it.each(['/:id?', '/:id?/:action?'])('matches %s with omitted parameters', (path) => {
+        router.add('GET', path, 'optional')
+
+        expect(match('GET', '/')).toEqual([{ handler: 'optional', params: {} }])
+        expect(match('GET', '/42')).toEqual([{ handler: 'optional', params: { id: '42' } }])
+        expect(match('GET', '/42/')).toEqual([])
       })
     })
 
@@ -700,6 +886,15 @@ export const runTest = ({
         expect(res[0].handler).toEqual('any file')
         expect(res[0].params['filename']).toEqual('chunk/nest/123.js')
       })
+
+      it('GET /x/aa/b/x with a quantifier before a slash', () => {
+        router.add('GET', '/x/:prefix{a{2}/b}/x', 'quantifier')
+
+        expect(match('GET', '/x/aa/b/x')).toEqual([
+          { handler: 'quantifier', params: { prefix: 'aa/b' } },
+        ])
+        expect(match('GET', '/x/a/b/x')).toEqual([])
+      })
     })
 
     describe('Capture simple multiple directories', () => {
@@ -726,6 +921,26 @@ export const runTest = ({
         expect(res.length).toBe(1)
         expect(res[0].handler).toEqual('file.html')
         expect(res[0].params['dirs']).toEqual('a/b/c/d')
+      })
+    })
+
+    describe('Capture multiple directories with a trailing slash', () => {
+      beforeEach(() => {
+        router.add('GET', '/admin/:rest{.+}/', 'rest')
+      })
+
+      it('GET /admin/settings/', () => {
+        const res = match('GET', '/admin/settings/')
+        expect(res).toEqual([{ handler: 'rest', params: { rest: 'settings' } }])
+      })
+
+      it('GET /admin/a/b/', () => {
+        const res = match('GET', '/admin/a/b/')
+        expect(res).toEqual([{ handler: 'rest', params: { rest: 'a/b' } }])
+      })
+
+      it('GET /admin/a/b', () => {
+        expect(match('GET', '/admin/a/b')).toEqual([])
       })
     })
 
@@ -840,6 +1055,16 @@ export const runTest = ({
         expect(res[1].handler).toEqual('get () name')
         expect(res[1].params['name']).toEqual('hono')
       })
+
+      it.each(lineTerminators)('line terminator %j', (char) => {
+        router.add('ALL', `/a${char}b/*`, 'middleware')
+        router.add('GET', `/a${char}b/:name`, 'get name')
+        expect(match('GET', `/a${char}b/hono`)).toEqual([
+          { handler: 'middleware', params: {} },
+          { handler: 'get name', params: { name: 'hono' } },
+        ])
+        expect(match('GET', '/ab/hono')).toEqual([])
+      })
     })
 
     describe('REST API', () => {
@@ -875,6 +1100,44 @@ export const runTest = ({
       it('GET /book/', () => {
         const res = match('GET', '/book/')
         expect(res.length).toBe(0)
+      })
+      it('GET /book/42', () => {
+        const res = match('GET', '/book/42')
+        expect(res.length).toBe(1)
+        expect(res[0].handler).toEqual('GET /book/:id')
+        expect(res[0].params['id']).toBe('42')
+      })
+      it('GET /book/42/', () => {
+        const res = match('GET', '/book/42/')
+        expect(res.length).toBe(0)
+      })
+    })
+
+    describe('Routes registered with a trailing slash', () => {
+      it.each([
+        ['/slash/', '/slash/', {}],
+        ['/users/:id/', '/users/42/', { id: '42' }],
+        ['/users/:id{[0-9]+}/', '/users/42/', { id: '42' }],
+        ['/users/:id/profile/', '/users/42/profile/', { id: '42' }],
+      ])('matches %s only with its trailing slash', (route, path, params) => {
+        router.add('GET', route, 'user')
+
+        expect(match('GET', path)).toEqual([{ handler: 'user', params }])
+        expect(match('GET', path.slice(0, -1))).toEqual([])
+        expect(match('GET', path + '/')).toEqual([])
+      })
+    })
+
+    describe('Routes registered with an empty segment', () => {
+      it.each([
+        ['//foo', '/foo'],
+        ['/a//b', '/a/b'],
+        ['/s//', '/s/'],
+      ])('matches %s only with its empty segment', (route, path) => {
+        router.add('GET', route, 'empty')
+
+        expect(match('GET', route)).toEqual([{ handler: 'empty', params: {} }])
+        expect(match('GET', path)).toEqual([])
       })
     })
 
@@ -941,6 +1204,323 @@ export const runTest = ({
         expect(res[0].handler).toEqual('foo')
       })
     })
+
+    describe.each<[string, string, string, Params, Params]>([
+      ['/v1/*/*', '/v1/:a/:b', '/v1/x/y', {}, { a: 'x', b: 'y' }],
+      ['/v1/*/fixed/*', '/v1/:a/fixed/:b', '/v1/x/fixed/y', {}, { a: 'x', b: 'y' }],
+      [
+        '/v1/*/:id/*',
+        '/v1/:a/:b/:c/:d',
+        '/v1/first/second/third/fourth',
+        { id: 'second' },
+        { a: 'first', b: 'second', c: 'third', d: 'fourth' },
+      ],
+      [
+        '/v1/:first/*/:last/*',
+        '/v1/:a/:b/:c/:d',
+        '/v1/first/second/third/fourth',
+        { first: 'first', last: 'third' },
+        { a: 'first', b: 'second', c: 'third', d: 'fourth' },
+      ],
+    ])(
+      'Wildcard route %s with a parameter route',
+      (wildcardPath, routePath, requestPath, middlewareParams, handlerParams) => {
+        it.each([
+          { method: 'GET', reverse: false },
+          { method: 'GET', reverse: true },
+          { method: 'ALL', reverse: false },
+          { method: 'ALL', reverse: true },
+        ])('$method with reverse registration: $reverse', ({ method, reverse }) => {
+          const routes: [string, string, string][] = [
+            [method, wildcardPath, 'middleware'],
+            ['GET', routePath, 'handler'],
+          ]
+          const middleware = { handler: 'middleware', params: middlewareParams }
+          const expected = [middleware, { handler: 'handler', params: handlerParams }]
+          if (reverse) {
+            routes.reverse()
+            expected.reverse()
+          }
+          for (const route of routes) {
+            router.add(...route)
+          }
+
+          expect(match('GET', requestPath)).toEqual(expected)
+          expect(match('GET', `${requestPath}/z`)).toEqual([middleware])
+          expect(match('POST', requestPath)).toEqual(method === 'ALL' ? [middleware] : [])
+        })
+      }
+    )
+
+    describe('Overlapping wildcard routes', () => {
+      it.each([
+        { method: 'GET', reverse: false },
+        { method: 'GET', reverse: true },
+        { method: 'ALL', reverse: false },
+        { method: 'ALL', reverse: true },
+      ])('$method with reverse registration: $reverse', ({ method, reverse }) => {
+        const routes: [string, string, string][] = [
+          ['GET', '/v1/:a/*', 'parent'],
+          [method, '/v1/*/*/*', 'child'],
+        ]
+        const parent = { handler: 'parent', params: { a: 'x' } }
+        const child = { handler: 'child', params: {} }
+        const expected = [parent, child]
+        if (reverse) {
+          routes.reverse()
+          expected.reverse()
+        }
+        for (const route of routes) {
+          router.add(...route)
+        }
+
+        expect(match('GET', '/v1/x')).toEqual([parent])
+        expect(match('GET', '/v1/x/')).toEqual([parent])
+        expect(match('GET', '/v1/x/y/z')).toEqual(expected)
+        expect(match('POST', '/v1/x')).toEqual([])
+        expect(match('POST', '/v1/x/y/z')).toEqual(method === 'ALL' ? [child] : [])
+      })
+    })
+
+    describe('Parameter middleware with a wildcard route', () => {
+      it.each([
+        { routePath: '/v1/*/b', reverse: false },
+        { routePath: '/v1/*/b', reverse: true },
+        { routePath: '/v1/*/b/*', reverse: false },
+        { routePath: '/v1/*/b/*', reverse: true },
+      ])('$routePath with reverse registration: $reverse', ({ routePath, reverse }) => {
+        const routes: [string, string, string][] = [
+          ['GET', '/v1/:a/*', 'middleware'],
+          ['GET', routePath, 'handler'],
+        ]
+        const middleware = { handler: 'middleware', params: { a: 'x' } }
+        const expected = [middleware, { handler: 'handler', params: {} }]
+        if (reverse) {
+          routes.reverse()
+          expected.reverse()
+        }
+        for (const route of routes) {
+          router.add(...route)
+        }
+
+        expect(match('GET', '/v1/x/b')).toEqual(expected)
+        expect(match('GET', '/v1/x')).toEqual([middleware])
+      })
+    })
+
+    describe.each<[string, string, Params]>([
+      ['/prefix/:x{a}/*', '/prefix/a/static', { x: 'a' }],
+      ['/prefix/:x{a}/*', '/prefix/a', { x: 'a' }],
+      ['/prefix/:x{a}/:y{b}/*', '/prefix/a/b/static', { x: 'a', y: 'b' }],
+    ])('Parameter middleware %s with static route %s', (wildcardPath, routePath, params) => {
+      it.each([
+        { method: 'GET', reverse: false },
+        { method: 'GET', reverse: true },
+        { method: 'ALL', reverse: false },
+        { method: 'ALL', reverse: true },
+      ])('$method with reverse registration: $reverse', ({ method, reverse }) => {
+        const routes: [string, string, string][] = [
+          [method, wildcardPath, 'middleware'],
+          ['GET', routePath, 'handler'],
+        ]
+        const middleware = { handler: 'middleware', params }
+        const expected = [middleware, { handler: 'handler', params: {} }]
+        if (reverse) {
+          routes.reverse()
+          expected.reverse()
+        }
+        for (const route of routes) {
+          router.add(...route)
+        }
+
+        expect(match('GET', routePath)).toEqual(expected)
+        expect(match('GET', `${routePath}/more`)).toEqual([middleware])
+        expect(match('POST', routePath)).toEqual(method === 'ALL' ? [middleware] : [])
+      })
+    })
+
+    describe('Prefixed wildcard route with its prefix as a static route', () => {
+      it.each([
+        { method: 'GET', reverse: false },
+        { method: 'GET', reverse: true },
+        { method: 'ALL', reverse: false },
+        { method: 'ALL', reverse: true },
+      ])('$method with reverse registration: $reverse', ({ method, reverse }) => {
+        const routes: [string, string, string][] = [
+          [method, '/p/x*/*', 'middleware'],
+          ['GET', '/p/x', 'handler'],
+        ]
+        const middleware = { handler: 'middleware', params: {} }
+        const expected = [middleware, { handler: 'handler', params: {} }]
+        if (reverse) {
+          routes.reverse()
+          expected.reverse()
+        }
+        for (const route of routes) {
+          router.add(...route)
+        }
+
+        expect(match('GET', '/p/x')).toEqual(expected)
+        expect(match('GET', '/p/xz')).toEqual([middleware])
+        expect(match('GET', '/p/x/y')).toEqual([middleware])
+        expect(match('POST', '/p/x')).toEqual(method === 'ALL' ? [middleware] : [])
+      })
+    })
+
+    describe('Wildcard routes that end at the same segment', () => {
+      it.each([
+        { method: 'GET', reverse: false },
+        { method: 'GET', reverse: true },
+        { method: 'ALL', reverse: false },
+        { method: 'ALL', reverse: true },
+      ])('$method with reverse registration: $reverse', ({ method, reverse }) => {
+        const routes: [string, string, string][] = [
+          [method, '/x/a*', 'prefix'],
+          ['GET', '/x/a/*', 'tail'],
+        ]
+        const prefix = { handler: 'prefix', params: {} }
+        const expected = [prefix, { handler: 'tail', params: {} }]
+        if (reverse) {
+          routes.reverse()
+          expected.reverse()
+        }
+        for (const route of routes) {
+          router.add(...route)
+        }
+
+        expect(match('GET', '/x/a')).toEqual(expected)
+        expect(match('GET', '/x/a/q')).toEqual(expected)
+        expect(match('GET', '/x/ab')).toEqual([prefix])
+        expect(match('POST', '/x/a/q')).toEqual(method === 'ALL' ? [prefix] : [])
+      })
+
+      it('Should apply both wildcards to a nested route', () => {
+        router.add('GET', '/x/a*', 'prefix')
+        router.add('GET', '/x/a/*', 'tail')
+        router.add('GET', '/x/a/:id', 'route')
+        const prefix = { handler: 'prefix', params: {} }
+        const tail = { handler: 'tail', params: {} }
+        expect(match('GET', '/x/a/q')).toEqual([
+          prefix,
+          tail,
+          { handler: 'route', params: { id: 'q' } },
+        ])
+        expect(match('GET', '/x/a/q/r')).toEqual([prefix, tail])
+        expect(match('GET', '/x/a')).toEqual([prefix, tail])
+        expect(match('GET', '/x/ab')).toEqual([prefix])
+      })
+    })
+
+    describe('Middleware paths that do not nest', () => {
+      it('Should both apply to a route they both match', () => {
+        router.add('GET', '/:a/b/*', 'short')
+        router.add('GET', '/:aaaaaaa/*', 'long')
+        router.add('GET', '/:x/b/c', 'handler')
+        expect(match('GET', '/q/b/c')).toEqual([
+          { handler: 'short', params: { a: 'q' } },
+          { handler: 'long', params: { aaaaaaa: 'q' } },
+          { handler: 'handler', params: { x: 'q' } },
+        ])
+      })
+    })
+
+    describe('Parameter pattern identical to the label pattern', () => {
+      it('Should receive wildcard middleware', () => {
+        router.add('GET', '/v1/*/fixed/*', 'middleware')
+        router.add('GET', '/v1/:a{[^/]+}/fixed/:b', 'handler')
+        expect(match('GET', '/v1/x/fixed/y')).toEqual([
+          { handler: 'middleware', params: {} },
+          { handler: 'handler', params: { a: 'x', b: 'y' } },
+        ])
+      })
+    })
+
+    describe('Equivalent parameter syntax in wildcard coverage', () => {
+      describe.each([
+        [':tenant{[^/]+}', ':account'],
+        [':tenant', ':account{[^/]+}'],
+        [':tenant{([^/]+)}', ':account{(?:[^/]+)}'],
+        [':tenant{([a-z]+)}', ':account{(?:[a-z]+)}'],
+        [':tenant{(?:[a-z]+)}', ':account{([a-z]+)}'],
+        [':tenant{[^/]{1,}}', ':account{[^/]{1,}}'],
+        [':tenant{[^/]+?}', ':account{[^/]+?}'],
+        [':tenant{[^\\/]+}', ':account{[^\\/]+}'],
+      ])('%s and %s', (middlewareSegment, routeSegment) => {
+        it.each([
+          { method: 'GET', reverse: false },
+          { method: 'GET', reverse: true },
+          { method: 'ALL', reverse: false },
+          { method: 'ALL', reverse: true },
+        ])('$method with reverse registration: $reverse', ({ method, reverse }) => {
+          const routes: [string, string, string][] = [
+            [method, `/api/${middlewareSegment}/admin/*`, 'middleware'],
+            ['GET', `/api/${routeSegment}/admin/:id`, 'handler'],
+          ]
+          const middleware = { handler: 'middleware', params: { tenant: 'acme' } }
+          const expected = [
+            middleware,
+            { handler: 'handler', params: { account: 'acme', id: '42' } },
+          ]
+          if (reverse) {
+            routes.reverse()
+            expected.reverse()
+          }
+          for (const route of routes) {
+            router.add(...route)
+          }
+          expect(match('GET', '/api/acme/admin/42')).toEqual(expected)
+          expect(match('GET', '/api/acme/admin')).toEqual([middleware])
+          expect(match('POST', '/api/acme/admin/42')).toEqual(method === 'ALL' ? [middleware] : [])
+          expect(match('GET', '/api/acme/public/42')).toEqual([])
+        })
+      })
+    })
+
+    describe('Static middleware parameter stashes across methods', () => {
+      it('preserves captures after an unrelated capture and method registration', () => {
+        router.add('ALL', '/:z{Z}/*', 'unrelated')
+        router.add('ALL', '/:x{a}/*', 'middleware')
+        router.add('GET', '/a/q', 'get')
+        router.add('POST', '/a/q', 'post')
+        expect(match('GET', '/a/q')).toEqual([
+          { handler: 'middleware', params: { x: 'a' } },
+          { handler: 'get', params: {} },
+        ])
+        expect(match('POST', '/a/q')).toEqual([
+          { handler: 'middleware', params: { x: 'a' } },
+          { handler: 'post', params: {} },
+        ])
+        expect(match('PUT', '/a/q')).toEqual([{ handler: 'middleware', params: { x: 'a' } }])
+      })
+    })
+
+    describe.each(['\n', '\r', '\u2028', '\u2029'])(
+      'Wildcard coverage with line terminator %j',
+      (char) => {
+        it('matches wildcards without changing custom regexp flags', () => {
+          router.add('ALL', '*', 'all')
+          router.add('ALL', '/path/*', 'middleware')
+          router.add('GET', '/path/:id', 'handler')
+          router.add('GET', '/pattern/:id{.+}', 'pattern')
+          expect(match('GET', `/path/a${char}b`)).toEqual([
+            { handler: 'all', params: {} },
+            { handler: 'middleware', params: {} },
+            { handler: 'handler', params: { id: `a${char}b` } },
+          ])
+          expect(match('GET', `/pattern/a${char}b`)).toEqual([{ handler: 'all', params: {} }])
+        })
+
+        it('preserves literal line terminators in the route prefix', () => {
+          router.add('ALL', `/a${char}b/*`, 'middleware')
+          router.add('GET', `/a${char}b/:id`, 'handler')
+          expect(match('GET', `/a${char}b/42`)).toEqual([
+            { handler: 'middleware', params: {} },
+            { handler: 'handler', params: { id: '42' } },
+          ])
+          expect(match('GET', '/ab/42')).toEqual([])
+        })
+      }
+    )
 
     describe('ALL and Star', () => {
       beforeEach(() => {
@@ -1112,6 +1692,20 @@ export const runTest = ({
         const res = match('UNKNOWN_METHOD', '/all')
         expect(res.length).toBe(1)
         expect(res[0].handler).toBe('all')
+      })
+    })
+
+    describe('A parameter named __proto__', () => {
+      it.each([
+        '/:__proto__',
+        '/:a/:__proto__',
+        '/:__proto__{[0-9]+}',
+        '/a/:__proto__?',
+        '/:__proto__.json',
+      ])('Should throw UnsupportedPathError for %s', (route) => {
+        expect(() => router.add('GET', route, 'handler')).toThrowError(
+          new UnsupportedPathError(route)
+        )
       })
     })
   })

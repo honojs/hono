@@ -1,4 +1,5 @@
 import { RETAINED_304_HEADERS, etag } from '.'
+import { streamSSE } from '../../helper/streaming'
 import { Hono } from '../../hono'
 
 const createPatternedBody = (length: number) => {
@@ -402,13 +403,14 @@ describe('Etag Middleware', () => {
     app.use(
       '/etag/*',
       etag({
-        retainedHeaders: ['x-message-retain', ...RETAINED_304_HEADERS],
+        retainedHeaders: ['x-message-retain', 'X-Message-Retain-Upper', ...RETAINED_304_HEADERS],
       })
     )
     app.get('/etag', (c) => {
       return c.text('Hono is hot', 200, {
         'cache-control': cacheControl,
         'x-message-retain': message,
+        'X-Message-Retain-Upper': message,
         'x-message': message,
       })
     })
@@ -422,6 +424,7 @@ describe('Etag Middleware', () => {
     expect(res.headers.get('ETag')).toBe('"d104fafdb380655dab607c9bddc4d4982037afa1"')
     expect(res.headers.get('Cache-Control')).toBe(cacheControl)
     expect(res.headers.get('x-message-retain')).toBe(message)
+    expect(res.headers.get('X-Message-Retain-Upper')).toBe(message)
     expect(res.headers.get('x-message')).toBeFalsy()
   })
 
@@ -470,6 +473,49 @@ describe('Etag Middleware', () => {
     })
   })
 
+  it('Should not wait for the end of server-sent events', async () => {
+    const app = new Hono()
+    app.use('/etag/*', etag())
+    app.get('/etag/sse', (c) =>
+      streamSSE(c, async (stream) => {
+        await stream.writeSSE({ data: 'hello' })
+        await new Promise<void>((resolve) => stream.onAbort(resolve))
+      })
+    )
+
+    const res = await app.request('http://localhost/etag/sse')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('ETag')).toBeNull()
+
+    const reader = res.body!.getReader()
+    const { value } = await reader.read()
+    expect(new TextDecoder().decode(value)).toBe('data: hello\n\n')
+    await reader.cancel()
+  })
+
+  it('Should cancel the discarded body on 304', async () => {
+    let cancelled = false
+    const app = new Hono()
+    app.use('/etag/*', etag())
+    app.get('/etag/stream', (c) => {
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(new TextEncoder().encode('chunk'))
+        },
+        cancel() {
+          cancelled = true
+        },
+      })
+      return c.body(stream, 200, { ETag: '"stream-v1"' })
+    })
+
+    const res = await app.request('http://localhost/etag/stream', {
+      headers: { 'If-None-Match': '"stream-v1"' },
+    })
+    expect(res.status).toBe(304)
+    expect(cancelled).toBe(true)
+  })
+
   it('Should remove all non-retained headers on 304 without skipping any', async () => {
     const app = new Hono()
     app.use('/etag/*', etag())
@@ -497,5 +543,33 @@ describe('Etag Middleware', () => {
     expect(res2.headers.get('X-Custom-2')).toBeNull()
     expect(res2.headers.get('X-Custom-3')).toBeNull()
     expect(res2.headers.get('X-Custom-4')).toBeNull()
+  })
+})
+
+describe('ETag values containing commas', () => {
+  it.each([
+    ['"revision,1"', '"revision,1"'],
+    ['"revision,1"', 'W/"revision,1"'],
+    ['W/"revision,1"', '"other", "revision,1" , "last"'],
+    ['"revision,1"', '"other,2", W/"revision,1"'],
+  ])('matches %s against %s', async (tag, ifNoneMatch) => {
+    const app = new Hono()
+    app.use(etag())
+    app.get('/', (c) => c.text('cached content', 200, { ETag: tag }))
+    const res = await app.request('/', { headers: { 'If-None-Match': ifNoneMatch } })
+    expect(res.status).toBe(304)
+    expect(await res.text()).toBe('')
+    expect(res.headers.get('ETag')).toBe(tag)
+  })
+
+  it('does not match a portion of a quoted tag', async () => {
+    const app = new Hono()
+    app.use(etag())
+    app.get('/', (c) => c.text('cached content', 200, { ETag: '"revision"' }))
+    const res = await app.request('/', {
+      headers: { 'If-None-Match': '"revision,1", "other"' },
+    })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('cached content')
   })
 })

@@ -21,6 +21,8 @@ const hopByHopHeaders = [
 // https://datatracker.ietf.org/doc/html/rfc9110#section-5.6.2
 const ALLOWED_TOKEN_PATTERN = /^[!#$%&'*+\-.0-9A-Z^_`a-z|~]+$/
 
+const upstreamResponseStash: WeakMap<ReadableStream, Response> = new WeakMap()
+
 interface ProxyRequestInit extends Omit<RequestInit, 'headers'> {
   raw?: Request
   headers?:
@@ -169,7 +171,16 @@ export const proxy: ProxyFetch = async (input, proxyInit) => {
     ...buildRequestInitFromRequest(raw, strictConnectionProcessing),
     ...preprocessRequestInit(requestInit as RequestInit),
   })
-  req.headers.delete('accept-encoding')
+  // fetch picks the framing itself and rejects these headers, even when they come from `headers`
+  for (const header of [
+    'transfer-encoding',
+    'keep-alive',
+    'connection',
+    'expect',
+    'accept-encoding',
+  ]) {
+    req.headers.delete(header)
+  }
 
   const res = await (customFetch || fetch)(req)
   const resHeaders = new Headers(res.headers)
@@ -192,6 +203,11 @@ export const proxy: ProxyFetch = async (input, proxyInit) => {
     resHeaders.delete('content-encoding')
     // Content-Length is the size of the compressed content, not the size of the original content
     resHeaders.delete('content-length')
+  }
+
+  if (res.body) {
+    // undici cancels the body when its fetch Response is garbage collected
+    upstreamResponseStash.set(res.body, res)
   }
 
   return new Response(res.body, {

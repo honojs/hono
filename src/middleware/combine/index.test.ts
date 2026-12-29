@@ -133,6 +133,23 @@ describe('some', () => {
     expect(middleware2).not.toBeCalled()
     expect(await res.text()).toBe('oops')
   })
+
+  it('Should return a Response from a middleware that short-circuits', async () => {
+    const shortCircuit: MiddlewareHandler = async (c) => c.json({ error: 'bad request' }, 400)
+    const next = vi.fn(async (_c, n) => {
+      await n()
+    })
+
+    const app = new Hono()
+    app.use('/', some(shortCircuit, next))
+    app.get('/', (c) => c.text('handler'))
+
+    const res = await app.request('http://localhost/')
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'bad request' })
+    expect(next).not.toBeCalled()
+  })
 })
 
 describe('every', () => {
@@ -207,6 +224,20 @@ describe('every', () => {
 
     expect(await res.text()).toBe('Hello Middleware 1')
     expect(middleware2).not.toBeCalled()
+  })
+
+  it('Should continue the chain when a condition returns true', async () => {
+    const condition = vi.fn(() => true)
+    const middleware = vi.fn(nextMiddleware)
+
+    app.use('/', every(condition, middleware))
+    app.get('/', (c) => c.text('Hello World'))
+    const res = await app.request('http://localhost/')
+
+    expect(condition).toBeCalled()
+    expect(middleware).toBeCalled()
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('Hello World')
   })
 
   it('Should pass the path params to middlewares', async () => {
@@ -335,4 +366,29 @@ describe('except', () => {
     expect(middleware2).not.toBeCalled()
     expect(await res.text()).toBe('Hello Public User 123')
   })
+  it.each(['/api/login', '/api/health'])(
+    'Should skip the middleware only for the alternatives in a constrained param - %s',
+    async (path) => {
+      const middleware = vi.fn(nextMiddleware)
+      app.use('/api/*', except('/api/:name{login|health}', middleware))
+      app.get('/api/:name', (c) => c.text(c.req.param('name')))
+
+      const res = await app.request(path)
+      expect(res.status).toBe(200)
+      expect(middleware).not.toBeCalled()
+    }
+  )
+
+  it.each(['/api/loginX', '/api/xhealth', '/api/admin'])(
+    'Should call the middleware for a path that only starts or ends like an alternative - %s',
+    async (path) => {
+      const middleware = vi.fn(nextMiddleware)
+      app.use('/api/*', except('/api/:name{login|health}', middleware))
+      app.get('/api/:name', (c) => c.text(c.req.param('name')))
+
+      const res = await app.request(path)
+      expect(res.status).toBe(200)
+      expect(middleware).toBeCalledTimes(1)
+    }
+  )
 })

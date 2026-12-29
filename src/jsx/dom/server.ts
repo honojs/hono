@@ -60,7 +60,7 @@ const renderToReadableStream = async (
     console.warn('options are not supported yet, except onError')
   }
 
-  element = prepareRoot(element)
+  element = element instanceof Promise ? renderChildren([element]) : prepareRoot(element)
   if (!element || typeof element !== 'object') {
     element = element?.toString() ?? ''
   }

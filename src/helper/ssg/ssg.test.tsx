@@ -1,7 +1,11 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /** @jsxImportSource ../../jsx */
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Hono } from '../../hono'
 import { poweredBy } from '../../middleware/powered-by'
+import type { Env } from '../../types'
 import {
   X_HONO_DISABLE_SSG_HEADER_KEY,
   disableSSG,
@@ -199,6 +203,21 @@ describe('toSSG function', () => {
     expect(fsMock.mkdir).not.toHaveBeenCalledWith('', expect.anything())
   })
 
+  it.each(['/', '//', '\\'])('Should reject the root directory %s as dir', async (dir) => {
+    const fetchSpy = vi.spyOn(app, 'fetch')
+
+    const result = await toSSG(app, fsMock, { dir })
+
+    expect(result).toStrictEqual({
+      success: false,
+      files: [],
+      error: new Error('The root directory cannot be used as the output directory'),
+    })
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(fsMock.mkdir).not.toHaveBeenCalled()
+    expect(fsMock.writeFile).not.toHaveBeenCalled()
+  })
+
   it('Should reject absolute Windows paths when dir is the current directory', async () => {
     const app = new Hono()
     app.get(
@@ -284,6 +303,26 @@ describe('toSSG function', () => {
     expect(fsMock.writeFile).toHaveBeenCalledWith('/tmp/out/index.html', expect.any(String))
   })
 
+  it('Should create the output directories again on a later run', async () => {
+    const app = new Hono()
+    app.get('/about/team', (c) => c.html('Hello, World!'))
+    const createFsMock = (): FileSystemModule => ({
+      writeFile: vi.fn(() => Promise.resolve()),
+      mkdir: vi.fn(() => Promise.resolve()),
+    })
+
+    const firstFsMock = createFsMock()
+    await toSSG(app, firstFsMock, { dir: './static-rerun' })
+    expect(firstFsMock.mkdir).toHaveBeenCalledWith('static-rerun/about', { recursive: true })
+
+    // The directory may have been removed between runs, e.g. by a clean step,
+    // so a later run must not assume that an earlier run's directories still exist.
+    const secondFsMock = createFsMock()
+    const result = await toSSG(app, secondFsMock, { dir: './static-rerun' })
+    expect(result.success).toBe(true)
+    expect(secondFsMock.mkdir).toHaveBeenCalledWith('static-rerun/about', { recursive: true })
+  })
+
   it('Should correctly generate files with the expected paths', async () => {
     app.get('/data', (c) =>
       c.text(JSON.stringify({ title: 'hono' }), 200, {
@@ -318,13 +357,13 @@ describe('toSSG function', () => {
       }
       return false
     }
-    const result = await toSSG(app, fsMock, { beforeRequestHook })
+    const result = await toSSG(app, fsMock, { plugins: [{ beforeRequestHook }] })
     expect(result.files).toHaveLength(10)
   })
 
   it('should skip the route if the request hook returns false', async () => {
     const beforeRequest: BeforeRequestHook = () => false
-    const result = await toSSG(app, fsMock, { beforeRequestHook: beforeRequest })
+    const result = await toSSG(app, fsMock, { plugins: [{ beforeRequestHook: beforeRequest }] })
     expect(result.success).toBe(true)
     expect(result.files).toStrictEqual([])
   })
@@ -336,13 +375,13 @@ describe('toSSG function', () => {
       }
       return false
     }
-    const result = await toSSG(app, fsMock, { afterResponseHook })
+    const result = await toSSG(app, fsMock, { plugins: [{ afterResponseHook }] })
     expect(result.files).toHaveLength(10)
   })
 
   it('should skip the route if the response hook returns false', async () => {
     const afterResponse: AfterResponseHook = () => false
-    const result = await toSSG(app, fsMock, { afterResponseHook: afterResponse })
+    const result = await toSSG(app, fsMock, { plugins: [{ afterResponseHook: afterResponse }] })
     expect(result.success).toBe(true)
     expect(result.files).toStrictEqual([])
   })
@@ -360,7 +399,10 @@ describe('toSSG function', () => {
       }
     )
 
-    await toSSG(app, fsMock, { dir: './static', afterGenerateHook: afterGenerateHookMock })
+    await toSSG(app, fsMock, {
+      dir: './static',
+      plugins: [{ afterGenerateHook: afterGenerateHookMock }],
+    })
 
     expect(afterGenerateHookMock).toHaveBeenCalled()
     expect(afterGenerateHookMock).toHaveBeenCalledWith(
@@ -379,7 +421,7 @@ describe('toSSG function', () => {
       return req
     }
 
-    const result = await toSSG(app, fsMock, { beforeRequestHook })
+    const result = await toSSG(app, fsMock, { plugins: [{ beforeRequestHook }] })
     expect(result.files).not.toContain(expect.stringContaining('/skip'))
     expect(result.success).toBe(true)
     expect(result.files.length).toBeGreaterThan(0)
@@ -394,7 +436,7 @@ describe('toSSG function', () => {
       return res
     }
 
-    const result = await toSSG(app, fsMock, { afterResponseHook })
+    const result = await toSSG(app, fsMock, { plugins: [{ afterResponseHook }] })
     expect(result.files).not.toContain(expect.stringContaining('/skip'))
     expect(result.success).toBe(true)
     expect(result.files.length).toBeGreaterThan(0)
@@ -406,7 +448,7 @@ describe('toSSG function', () => {
       console.log(`Generated ${result.files.length} files.`)
     }
 
-    const result = await toSSG(app, fsMock, { afterGenerateHook })
+    const result = await toSSG(app, fsMock, { plugins: [{ afterGenerateHook }] })
     expect(result.success).toBe(true)
     expect(result.files.length).toBeGreaterThan(0)
   })
@@ -423,10 +465,14 @@ describe('toSSG function', () => {
       c.html(<h1>{c.req.param('post')}</h1>)
     )
     await toSSG(app, fsMock, {
-      beforeRequestHook: (req) => {
-        req.signal.addEventListener = signalAddEventListener
-        return req
-      },
+      plugins: [
+        {
+          beforeRequestHook: (req) => {
+            req.signal.addEventListener = signalAddEventListener
+            return req
+          },
+        },
+      ],
     })
 
     expect(signalAddEventListener).not.toHaveBeenCalled()
@@ -702,6 +748,26 @@ describe('saveContentToFile function', () => {
     expect(fsMock.writeFile).toHaveBeenCalledWith('static/rss.xml', yamlContent)
   })
 
+  it('should determine the extension case-insensitively', async () => {
+    const htmlData = { routePath: '/html', content: 'Hello', mimeType: 'TEXT/HTML' }
+    const jsonData = { routePath: '/json', content: '{}', mimeType: 'APPLICATION/JSON' }
+    const xmlData = { routePath: '/xml', content: '<a/>', mimeType: 'APPLICATION/XML' }
+    const fooData = { routePath: '/foo', content: 'foo', mimeType: 'TEXT/X-FOO' }
+    const barData = { routePath: '/bar', content: 'bar', mimeType: 'TEXT/X-BAR' }
+
+    await saveContentToFile(Promise.resolve(htmlData), fsMock, './static')
+    await saveContentToFile(Promise.resolve(jsonData), fsMock, './static')
+    await saveContentToFile(Promise.resolve(xmlData), fsMock, './static')
+    await saveContentToFile(Promise.resolve(fooData), fsMock, './static', { 'text/x-foo': 'foo' })
+    await saveContentToFile(Promise.resolve(barData), fsMock, './static', { 'TEXT/X-BAR': 'bar' })
+
+    expect(fsMock.writeFile).toHaveBeenCalledWith('static/html.html', 'Hello')
+    expect(fsMock.writeFile).toHaveBeenCalledWith('static/json.json', '{}')
+    expect(fsMock.writeFile).toHaveBeenCalledWith('static/xml.xml', '<a/>')
+    expect(fsMock.writeFile).toHaveBeenCalledWith('static/foo.foo', 'foo')
+    expect(fsMock.writeFile).toHaveBeenCalledWith('static/bar.bar', 'bar')
+  })
+
   it('should reject writing files outside outDir via path traversal', async () => {
     await expect(
       saveContentToFile(
@@ -734,6 +800,92 @@ describe('saveContentToFile function', () => {
 
     expect(fsMock.mkdir).not.toHaveBeenCalled()
     expect(fsMock.writeFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('saveContentToFile with symlinks', () => {
+  let root: string
+  const nodeFs: FileSystemModule = {
+    writeFile: (path, data) => writeFile(path, data),
+    mkdir: (path, options) => mkdir(path, options),
+    realpath: (path) => realpath(path),
+    lstat: (path) => lstat(path),
+  }
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'hono-ssg-'))
+    await mkdir(join(root, 'out'))
+    await mkdir(join(root, 'outside'))
+  })
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('should reject writing through a symlink that points outside outDir', async () => {
+    await symlink(join(root, 'outside'), join(root, 'out', 'link'), 'dir')
+
+    await expect(
+      saveContentToFile(
+        Promise.resolve({ routePath: '/link/pwned', content: 'owned', mimeType: 'text/html' }),
+        nodeFs,
+        join(root, 'out')
+      )
+    ).rejects.toThrow('Path traversal detected')
+    await expect(readFile(join(root, 'outside', 'pwned.html'), 'utf-8')).rejects.toThrow()
+  })
+
+  it('should reject writing through a file symlink that points outside outDir', async () => {
+    await writeFile(join(root, 'outside', 'secret.txt'), 'secret')
+    await symlink(join(root, 'outside', 'secret.txt'), join(root, 'out', 'page.html'))
+
+    await expect(
+      saveContentToFile(
+        Promise.resolve({ routePath: '/page', content: 'owned', mimeType: 'text/html' }),
+        nodeFs,
+        join(root, 'out')
+      )
+    ).rejects.toThrow('Path traversal detected')
+    expect(await readFile(join(root, 'outside', 'secret.txt'), 'utf-8')).toBe('secret')
+  })
+
+  it('should reject writing through a broken file symlink', async () => {
+    await symlink(join(root, 'outside', 'new.txt'), join(root, 'out', 'page.html'))
+
+    await expect(
+      saveContentToFile(
+        Promise.resolve({ routePath: '/page', content: 'owned', mimeType: 'text/html' }),
+        nodeFs,
+        join(root, 'out')
+      )
+    ).rejects.toThrow()
+    await expect(readFile(join(root, 'outside', 'new.txt'), 'utf-8')).rejects.toThrow()
+  })
+
+  it('should allow a file symlink that points inside outDir', async () => {
+    await writeFile(join(root, 'out', 'target.html'), 'old')
+    await symlink(join(root, 'out', 'target.html'), join(root, 'out', 'page.html'))
+
+    await saveContentToFile(
+      Promise.resolve({ routePath: '/page', content: 'ok', mimeType: 'text/html' }),
+      nodeFs,
+      join(root, 'out')
+    )
+    expect(await readFile(join(root, 'out', 'target.html'), 'utf-8')).toBe('ok')
+  })
+
+  it('should allow a symlinked outDir and a symlink inside outDir', async () => {
+    await mkdir(join(root, 'out', 'inside'))
+    await symlink(join(root, 'out'), join(root, 'out-link'), 'dir')
+    await symlink(join(root, 'out', 'inside'), join(root, 'out', 'alias'), 'dir')
+
+    const filePath = await saveContentToFile(
+      Promise.resolve({ routePath: '/alias/page', content: 'ok', mimeType: 'text/html' }),
+      nodeFs,
+      join(root, 'out-link')
+    )
+    expect(filePath).toBeDefined()
+    expect(await readFile(join(root, 'out', 'inside', 'page.html'), 'utf-8')).toBe('ok')
   })
 })
 
@@ -891,7 +1043,7 @@ describe('Request hooks - filterPathsBeforeRequestHook and denyPathsBeforeReques
 
     const result = await toSSG(app, fsMock, {
       dir: './static',
-      beforeRequestHook: allowedPathsHook,
+      plugins: [{ beforeRequestHook: allowedPathsHook }],
     })
 
     expect(result.files.some((file) => file.includes('allowed-path.html'))).toBe(true)
@@ -901,7 +1053,10 @@ describe('Request hooks - filterPathsBeforeRequestHook and denyPathsBeforeReques
   it('should deny requests for specified paths with denyPathsBeforeRequestHook', async () => {
     const deniedPathsHook = denyPathsBeforeRequestHook(['/denied-path'])
 
-    const result = await toSSG(app, fsMock, { dir: './static', beforeRequestHook: deniedPathsHook })
+    const result = await toSSG(app, fsMock, {
+      dir: './static',
+      plugins: [{ beforeRequestHook: deniedPathsHook }],
+    })
 
     expect(result.files.some((file) => file.includes('denied-path.html'))).toBe(false)
 
@@ -946,7 +1101,7 @@ describe('Combined Response hooks - modify response content', () => {
 
     await toSSG(app, fsMock, {
       dir: './static',
-      afterResponseHook: combinedHook,
+      plugins: [{ afterResponseHook: combinedHook }],
     })
 
     // Assert that the response content is modified by both hooks
@@ -1001,7 +1156,7 @@ describe('Combined Generate hooks - AfterGenerateHook', () => {
     const consoleSpy = vi.spyOn(console, 'log')
     const result = await toSSG(app, fsMock, {
       dir: './static',
-      afterGenerateHook: combinedHook,
+      plugins: [{ afterGenerateHook: combinedHook }],
     })
 
     // Check that the log function was called correctly
@@ -1122,38 +1277,6 @@ describe('SSG Plugin System', () => {
     expect(fsMock.writeFile).not.toHaveBeenCalledWith('static/blog.html', expect.any(String))
     expect(result.files).toContain('sitemap.xml')
   })
-
-  it('should correctly combine plugin hooks with option hooks', async () => {
-    const plugin: SSGPlugin = {
-      afterResponseHook: async (res) => {
-        const text = await res.text()
-        return new Response(`${text} [Plugin]`, res)
-      },
-    }
-
-    const afterResponseHook: AfterResponseHook = async (res) => {
-      const text = await res.text()
-      return new Response(`${text} [Option]`, res)
-    }
-
-    await toSSG(app, fsMock, {
-      plugins: [plugin],
-      afterResponseHook,
-    })
-
-    expect(fsMock.writeFile).toHaveBeenCalledWith(
-      'static/index.html',
-      '<h1>Home</h1> [Option] [Plugin]'
-    )
-    expect(fsMock.writeFile).toHaveBeenCalledWith(
-      'static/about.html',
-      '<h1>About</h1> [Option] [Plugin]'
-    )
-    expect(fsMock.writeFile).toHaveBeenCalledWith(
-      'static/blog.html',
-      '<h1>Blog</h1> [Option] [Plugin]'
-    )
-  })
 })
 
 describe('ssgParams', () => {
@@ -1192,5 +1315,106 @@ describe('ssgParams', () => {
     expect(log).toHaveBeenCalledWith('shop1')
     expect(fsMock.writeFile).toHaveBeenCalledTimes(1)
     expect(fsMock.writeFile).toHaveBeenCalledWith('static/shops/shop1.html', 'shop1')
+  })
+  describe('with a regexp param', () => {
+    const generate = async <E extends Env>(app: Hono<E>) => {
+      const written: Record<string, unknown> = {}
+      const result = await toSSG(app, {
+        writeFile: async (path, data) => {
+          written[path] = data
+        },
+        mkdir: async () => {},
+      })
+      expect(result.error).toBeUndefined()
+      return written
+    }
+
+    it.each([
+      ['/posts/:id{[0-9]+}', { id: '1' }, 'static/posts/1.txt'],
+      ['/posts/:file{.+\\.md}', { file: 'a.md' }, 'static/posts/a.md.txt'],
+      ['/posts/:year{[0-9]{4}}', { year: '2026' }, 'static/posts/2026.txt'],
+      ['/posts/:id{[0-9]+}?', { id: '1' }, 'static/posts/1.txt'],
+      [
+        '/posts/:year{[0-9]{4}}/:slug{[a-z]+}',
+        { year: '2026', slug: 'a' },
+        'static/posts/2026/a.txt',
+      ],
+      ['/posts/:path{[a-z]+/[a-z]+}', { path: 'a/b' }, 'static/posts/a/b.txt'],
+      ['/:path{.+}', { path: 'a/b' }, 'static/a/b.txt'],
+    ])('should generate a file for %s', async (path, param, file) => {
+      const app = new Hono()
+      app.get(path, ssgParams([param]), (c) => c.text('page'))
+
+      expect(await generate(app)).toEqual({ [file]: 'page' })
+    })
+
+    it('should run earlier middleware before the callback', async () => {
+      type Env = { Variables: { ids: string[] } }
+      const app = new Hono<Env>()
+      app.use(async (c, next) => {
+        c.set('ids', isSSGContext(c) ? ['1', '2'] : [])
+        await next()
+      })
+      app.get(
+        '/posts/:id{[0-9]+}',
+        ssgParams<Env>((c) => c.get('ids').map((id) => ({ id }))),
+        (c) => c.text(c.req.param('id'))
+      )
+
+      expect(await generate(app)).toEqual({ 'static/posts/1.txt': '1', 'static/posts/2.txt': '2' })
+    })
+
+    it('should not call the callback when a middleware blocks the route', async () => {
+      const app = new Hono()
+      const callback = vi.fn(() => [{ id: '1' }])
+      app.use('/posts/*', disableSSG())
+      app.get('/posts/:id{[0-9]+}', ssgParams(callback), (c) => c.text('post'))
+
+      expect(await generate(app)).toEqual({})
+      expect(callback).not.toHaveBeenCalled()
+    })
+
+    it('should separate routes that differ only by the regexp', async () => {
+      const app = new Hono()
+      app.get('/posts/:id{[0-9]+}', ssgParams([{ id: '1' }]), (c) => c.text('number'))
+      app.get('/posts/:id{[a-z]+}', ssgParams([{ id: 'a' }]), (c) => c.text('letter'))
+
+      expect(await generate(app)).toEqual({
+        'static/posts/1.txt': 'number',
+        'static/posts/a.txt': 'letter',
+      })
+    })
+
+    it('should work with basePath() and route()', async () => {
+      const posts = new Hono()
+      posts.get('/:id{[0-9]+}', ssgParams([{ id: '1' }]), (c) => c.text(c.req.param('id')))
+      const app = new Hono().basePath('/api')
+      app.route('/posts', posts)
+
+      expect(await generate(app)).toEqual({ 'static/api/posts/1.txt': '1' })
+    })
+
+    it('should skip a route without ssgParams', async () => {
+      const app = new Hono()
+      app.get('/posts/:id{[0-9]+}', (c) => c.text(c.req.param('id')))
+
+      expect(await generate(app)).toEqual({})
+    })
+
+    it('should call onError when the callback throws', async () => {
+      const app = new Hono()
+      const onError = vi.fn((_, c) => c.text('error', 500))
+      app.onError(onError)
+      app.get(
+        '/posts/:id{[0-9]+}',
+        ssgParams(() => {
+          throw new Error('failed')
+        }),
+        (c) => c.text('post')
+      )
+
+      expect(await generate(app)).toEqual({})
+      expect(onError).toHaveBeenCalledTimes(1)
+    })
   })
 })

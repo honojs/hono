@@ -14,6 +14,9 @@ import type {
   IntersectNonAnyTypes,
   MiddlewareHandler,
 } from '../../types'
+import { defineHandler } from '../handler/define-handler'
+import type { DefineHandler } from '../handler/define-handler'
+import { defineMiddleware } from '../handler/define-middleware'
 
 type InitApp<E extends Env = Env> = (app: Hono<E>) => void
 
@@ -262,14 +265,14 @@ export interface CreateHandlersInterface<E extends Env, P extends string> {
     handler9: H<E10, P, I9, R9>
   ): [
     H<E2, P, I, R>,
-    H<E3, P, I2, R>,
-    H<E4, P, I3, R>,
-    H<E5, P, I4, R>,
-    H<E6, P, I5, R>,
-    H<E7, P, I6, R>,
-    H<E8, P, I7, R>,
-    H<E9, P, I8, R>,
-    H<E10, P, I9, R>,
+    H<E3, P, I2, R2>,
+    H<E4, P, I3, R3>,
+    H<E5, P, I4, R4>,
+    H<E6, P, I5, R5>,
+    H<E7, P, I6, R6>,
+    H<E8, P, I7, R7>,
+    H<E9, P, I8, R8>,
+    H<E10, P, I9, R9>,
   ]
 
   // handler x10
@@ -340,9 +343,9 @@ export class Factory<E extends Env = Env, P extends string = string> {
 
   createApp = (options?: HonoOptions<E>): Hono<E> => {
     const app = new Hono<E>(
-      options && this.#defaultAppOptions
+      (options && this.#defaultAppOptions
         ? { ...this.#defaultAppOptions, ...options }
-        : (options ?? this.#defaultAppOptions)
+        : (options ?? this.#defaultAppOptions)) as HonoOptions<E>
     )
     if (this.initApp) {
       this.initApp(app)
@@ -350,10 +353,22 @@ export class Factory<E extends Env = Env, P extends string = string> {
     return app
   }
 
-  createMiddleware = <I extends Input = {}, R extends HandlerResponse<any> | void = void>(
+  defineMiddleware = <I extends Input = {}, R extends HandlerResponse<any> | void = void>(
     middleware: MiddlewareHandler<E, P, I, R extends void ? Response : R>
   ): MiddlewareHandler<E, P, I, R extends void ? Response : R> => middleware
 
+  defineHandler: DefineHandler<E, P> = defineHandler
+
+  /**
+   * @deprecated Use `defineMiddleware()` instead. It will be removed in the next major version.
+   */
+  createMiddleware = this.defineMiddleware
+
+  /**
+   * @deprecated Use `defineHandler()` instead. It will be removed in the next major version.
+   * Pass the middleware before the handler:
+   * `defineHandler(auth, (c) => ...)`.
+   */
   createHandlers: CreateHandlersInterface<E, P> = (...handlers: any) => {
     // @ts-expect-error this should not be typed
     return handlers.filter((handler) => handler !== undefined)
@@ -365,11 +380,7 @@ export const createFactory = <E extends Env = Env, P extends string = string>(in
   defaultAppOptions?: HonoOptions<E>
 }): Factory<E, P> => new Factory<E, P>(init)
 
-export const createMiddleware = <
-  E extends Env = any,
-  P extends string = string,
-  I extends Input = {},
-  R extends HandlerResponse<any> | void = void,
->(
-  middleware: MiddlewareHandler<E, P, I, R extends void ? Response : R>
-): MiddlewareHandler<E, P, I, R extends void ? Response : R> => middleware
+/**
+ * @deprecated Use `defineMiddleware()` in `hono/handler` instead. It will be removed in the next major version.
+ */
+export const createMiddleware = defineMiddleware

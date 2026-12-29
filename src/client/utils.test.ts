@@ -21,9 +21,69 @@ describe('mergePath', () => {
     expect(mergePath('http://localhost/', 'api')).toBe('http://localhost/api')
     expect(mergePath('http://localhost/', '/')).toBe('http://localhost/')
   })
+
+  it('Should remove trailing slashes of the base', () => {
+    expect(mergePath('http://localhost///', '/api')).toBe('http://localhost/api')
+    expect(mergePath('/', '/api')).toBe('/api')
+    expect(mergePath('', '/api')).toBe('/api')
+  })
+
+  it('Should not be slow with many slashes in the base', () => {
+    const base = '/'.repeat(100000) + 'a'
+    const start = performance.now()
+    expect(mergePath(base, '/api')).toBe(base + '/api')
+    expect(performance.now() - start).toBeLessThan(100)
+  })
 })
 
 describe('replaceUrlParams', () => {
+  it.each([
+    ['//example.com/path', '/example.com/path'],
+    ['/example.com/path', '/example.com/path'],
+    ['\\\\example.com/path', '/example.com/path'],
+    ['\\/example.com/path', '/example.com/path'],
+    ['\t/example.com/path', '/example.com/path'],
+    ['/\n/example.com/path', '/example.com/path'],
+  ])('Should not make a URL of another host from the param %j', (id, expected) => {
+    expect(replaceUrlParam('/:id', { id })).toBe(expected)
+  })
+
+  it('Should not make a URL of another host from two params', () => {
+    expect(replaceUrlParam('/:a/:b', { a: '/', b: 'example.com/path' })).toBe('/example.com/path')
+    expect(replaceUrlParam('/:a?/:b', { a: undefined, b: '/example.com/path' })).toBe(
+      '/example.com/path'
+    )
+  })
+
+  it('Should keep slashes in a param which do not change the host', () => {
+    expect(replaceUrlParam('/files/:path', { path: '//a//b' })).toBe('/files///a//b')
+    expect(replaceUrlParam('http://localhost/:id', { id: '//example.com' })).toBe(
+      'http://localhost///example.com'
+    )
+    expect(replaceUrlParam('/:id', { id: 'a//b' })).toBe('/a//b')
+  })
+
+  it('Should keep a base URL which starts with two slashes', () => {
+    expect(replaceUrlParam('//api.example.com/:id', { id: '123' })).toBe('//api.example.com/123')
+  })
+
+  it.each([
+    ['/:a(', 'a('],
+    ['/:a+', 'a+'],
+    ['/:a$', 'a$'],
+    ['/:a[0]', 'a[0]'],
+    ['/:a.b', 'a.b'],
+    ['/:user-id', 'user-id'],
+    ['/:user_id', 'user_id'],
+    ['/:a.b{[0-9]+}?', 'a.b'],
+  ])('Should replace a param of the URL %s named %s', (url, name) => {
+    expect(replaceUrlParam(url, { [name]: 'x' })).toBe('/x')
+  })
+
+  it('Should not treat a dot in a param name as a wildcard', () => {
+    expect(replaceUrlParam('/:axb', { 'a.b': 'x' })).toBe('/:axb')
+  })
+
   it('Should replace correctly', () => {
     const url = 'http://localhost/posts/:postId/comments/:commentId'
     const params = {
@@ -208,12 +268,29 @@ describe('deepMerge', () => {
       timeout: 2,
     })
   })
+
+  it('should replace a class instance instead of merging it', () => {
+    const target = { signal: new AbortController().signal }
+    const source = { signal: new AbortController().signal }
+    const result = deepMerge(target, source)
+    expect(result.signal).toBe(source.signal)
+    expect(result.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('should merge a null-prototype object', () => {
+    const target = { headers: Object.assign(Object.create(null), { a: '1' }) }
+    const source = { headers: { b: '2' } }
+    expect(deepMerge(target, source).headers).toEqual({ a: '1', b: '2' })
+  })
 })
 
 describe('parseResponse', async () => {
   const _app = new Hono()
     .get('/text', (c) => c.text('hi'))
     .get('/json', (c) => c.json({ message: 'hi' }))
+    .get('/json-ows', (c) =>
+      c.json({ message: 'hi' }, 200, { 'Content-Type': 'application/json ; charset=utf-8' })
+    )
     .get('/might-error-json', (c) => {
       if (Math.random() > 0.5) {
         return c.json({ error: 'error' }, 500)
@@ -229,6 +306,10 @@ describe('parseResponse', async () => {
     .get('/200-explicit', (c) => c.text('OK', 200))
     .get('/404', (c) => c.text('404 Not Found', 404))
     .get('/500', (c) => c.text('500 Internal Server Error', 500))
+    .get('/500-json', (c) => c.json({ error: 'error' }, 500))
+    .get('/502-invalid-json', (c) =>
+      c.body('<html>502 Bad Gateway</html>', 502, { 'Content-Type': 'application/json' })
+    )
     .get('/raw', (c) => {
       c.header('content-type', '')
       return c.body('hello')
@@ -251,6 +332,12 @@ describe('parseResponse', async () => {
     http.get('http://localhost/json', () => {
       return HttpResponse.json({ message: 'hi' })
     }),
+    http.get('http://localhost/json-ows', () => {
+      return HttpResponse.json(
+        { message: 'hi' },
+        { headers: { 'content-type': 'application/json ; charset=utf-8' } }
+      )
+    }),
     http.get('http://localhost/might-error-json', () => {
       if (Math.random() > 0.5) {
         return HttpResponse.json({ error: 'error' }, { status: 500 })
@@ -272,6 +359,15 @@ describe('parseResponse', async () => {
     http.get('http://localhost/500', () => {
       return HttpResponse.text('500 Internal Server Error', { status: 500 })
     }),
+    http.get('http://localhost/500-json', () => {
+      return HttpResponse.json({ error: 'error' }, { status: 500 })
+    }),
+    http.get('http://localhost/502-invalid-json', () => {
+      return HttpResponse.text('<html>502 Bad Gateway</html>', {
+        status: 502,
+        headers: { 'content-type': 'application/json' },
+      })
+    }),
     http.get('http://localhost/raw', () => {
       return HttpResponse.text('hello', {
         headers: {
@@ -292,7 +388,8 @@ describe('parseResponse', async () => {
           'content-type': 'x/custom-type',
         },
       })
-    })
+    }),
+    http.get('http://localhost/noRoute', () => HttpResponse.error())
   )
 
   beforeAll(() => server.listen())
@@ -320,6 +417,10 @@ describe('parseResponse', async () => {
       expect(result).toEqual({ message: 'hi' })
       type _verify = Expect<Equal<typeof result, { message: string }>>
     }),
+    it('should auto parse the json response - whitespace before a parameter', async () => {
+      const result = await parseResponse(client['json-ows'].$get())
+      expect(result).toEqual({ message: 'hi' })
+    }),
     it('should auto parse the json response - sync fetch', async () => {
       const result = await parseResponse(await client.json.$get())
       expect(result).toEqual({ message: 'hi' })
@@ -327,6 +428,20 @@ describe('parseResponse', async () => {
     }),
     it('should throw error when the response is not ok', async () => {
       await expect(parseResponse(client['404'].$get())).rejects.toThrowError('404 Not Found')
+    }),
+    it('should keep the parsed json body of an error response', async () => {
+      await expect(parseResponse(client['500-json'].$get())).rejects.toMatchObject({
+        name: 'DetailedError',
+        statusCode: 500,
+        detail: { data: { error: 'error' } },
+      })
+    }),
+    it('should keep the status of an error response with an invalid json body', async () => {
+      await expect(parseResponse(client['502-invalid-json'].$get())).rejects.toMatchObject({
+        name: 'DetailedError',
+        statusCode: 502,
+        detail: { data: '<html>502 Bad Gateway</html>' },
+      })
     }),
     it('should parse as text for raw responses without content-type header', async () => {
       const result = await parseResponse(client.raw.$get())
@@ -349,12 +464,12 @@ describe('parseResponse', async () => {
         '[DetailedError: 500 Internal Server Error]'
       )
 
-      // Not defined route
+      // Not defined route: MSW simulates a network error, so fetch itself rejects
       // Note: the error in this test case is thrown at the `fetch` call (.$get()), not during the `parseResponse` call, so I think `parseResponse` should not try to catch and wrap it into a structured error, which could be inconsistent, if the user awaited the fetch.
       await expect(
         // @ts-expect-error noRoute is not defined
         parseResponse(client['noRoute'].$get())
-      ).rejects.toThrowErrorMatchingInlineSnapshot('[TypeError: fetch failed]')
+      ).rejects.toThrowErrorMatchingInlineSnapshot('[TypeError: Failed to fetch]')
     }),
     it('(type-only) should bypass error responses in the result type inference - simple 404', async () => {
       type ResultType = Awaited<

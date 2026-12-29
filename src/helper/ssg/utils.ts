@@ -2,6 +2,7 @@ import type { Hono } from '../../hono'
 import { METHOD_NAME_ALL } from '../../router'
 import type { Env, RouterRoute } from '../../types'
 import { findTargetHandler, isMiddleware } from '../../utils/handler'
+import { splitRoutingPath } from '../../utils/url'
 
 /**
  * Get dirname
@@ -77,6 +78,11 @@ export const filterStaticGenerateRoutes = <E extends Env>(
 
 export const isDynamicRoute = (path: string): boolean => {
   return path.split('/').some((segment) => segment.startsWith(':') || segment.includes('*'))
+}
+
+export const removeParamRegExp = (path: string): string => {
+  const segments = splitRoutingPath(path).map((s) => s.replace(/^(:[^{}]+)\{.+\}/, '$1'))
+  return `/${segments.join('/')}`
 }
 
 const toSegments = (path: string): string[] => (path === '' ? [] : path.split('/'))

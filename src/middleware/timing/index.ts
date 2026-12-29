@@ -3,6 +3,6 @@ import type { TimingVariables } from './timing'
 export { TimingVariables }
 export { timing, setMetric, startTime, endTime, wrapTime } from './timing'
 
-declare module '../..' {
+declare module '../../context' {
   interface ContextVariableMap extends TimingVariables {}
 }

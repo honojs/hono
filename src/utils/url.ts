@@ -23,7 +23,7 @@ export const splitRoutingPath = (routePath: string): string[] => {
 const extractGroupsFromPath = (path: string): { groups: [string, string][]; path: string } => {
   const groups: [string, string][] = []
 
-  path = path.replace(/\{[^}]+\}/g, (match, index) => {
+  path = path.replace(/\{(?:\{[\d,]+\}|[^}])+\}/g, (match, index) => {
     const mark = `@${index}`
     groups.push([mark, match])
     return mark
@@ -63,9 +63,11 @@ export const getPattern = (label: string, next?: string): Pattern | null => {
     if (!patternCache[cacheKey]) {
       if (match[2]) {
         patternCache[cacheKey] =
-          next && next[0] !== ':' && next[0] !== '*'
-            ? [cacheKey, match[1], new RegExp(`^${match[2]}(?=/${next})`)]
-            : [label, match[1], new RegExp(`^${match[2]}$`)]
+          next === ''
+            ? [cacheKey, match[1], new RegExp(`^(?:${match[2]})(?=/$)`)]
+            : next && next[0] !== ':' && next[0] !== '*'
+              ? [cacheKey, match[1], new RegExp(`^(?:${match[2]})(?=/${next})`)]
+              : [label, match[1], new RegExp(`^(?:${match[2]})$`)]
       } else {
         patternCache[cacheKey] = [label, match[1], true]
       }
@@ -103,9 +105,12 @@ export const tryDecode = (str: string, decoder: Decoder): string => {
  */
 export const tryDecodeURI = (str: string): string => tryDecode(str, decodeURI)
 
+const decodeURIWithPreservedPercent: Decoder = (value) =>
+  decodeURI(value.includes('%25') ? value.replace(/%25/g, '%2525') : value)
+
 export const getPath = (request: Request): string => {
   const url = request.url
-  const start = url.indexOf('/', url.indexOf(':') + 4)
+  const start = url.charCodeAt(0) === 47 ? 0 : url.indexOf('/', url.indexOf(':') + 4)
   let i = start
   for (; i < url.length; i++) {
     const charCode = url.charCodeAt(i)
@@ -124,31 +129,26 @@ export const getPath = (request: Request): string => {
             ? queryIndex
             : Math.min(queryIndex, hashIndex)
       const path = url.slice(start, end)
-      return tryDecodeURI(path.includes('%25') ? path.replace(/%25/g, '%2525') : path)
+      const decoded = tryDecode(path, decodeURIWithPreservedPercent)
+      // A bare '%' can form a new escape or prevent UTF-8 decoding after URL serialization.
+      if (/%(?![0-9A-Fa-f]{2})/.test(path)) {
+        // Only the path matters here, and `url` itself may not be parsable.
+        const rewritten = new URL('http://localhost')
+        rewritten.pathname = decoded.replace(/[\\\t\n\r]/g, encodeURIComponent)
+        if (tryDecode(rewritten.pathname, decodeURIWithPreservedPercent) !== decoded) {
+          return tryDecode(
+            path.replace(/%(?![0-9A-Fa-f]{2})/g, '%25'),
+            decodeURIWithPreservedPercent
+          )
+        }
+      }
+      return decoded
     } else if (charCode === 63 || charCode === 35) {
       // '?' or '#'
       break
     }
   }
   return url.slice(start, i)
-}
-
-/**
- * @deprecated
- * Use the `URL` API instead.
- */
-export const getQueryStrings = (url: string): string => {
-  const queryIndex = url.indexOf('?', 8)
-  if (queryIndex === -1) {
-    return ''
-  }
-
-  const hashIndex = url.indexOf('#', 8)
-  return hashIndex === -1
-    ? url.slice(queryIndex)
-    : queryIndex < hashIndex
-      ? url.slice(queryIndex, hashIndex)
-      : ''
 }
 
 export const getPathNoStrict = (request: Request): string => {
@@ -181,43 +181,6 @@ export const mergePath: (...paths: string[]) => string = (
   }`
 }
 
-export const checkOptionalParameter = (path: string): string[] | null => {
-  /*
-    If path is `/api/animals/:type?` it will return:
-    [`/api/animals`, `/api/animals/:type`]
-    in other cases it will return null
-  */
-
-  if (path.charCodeAt(path.length - 1) !== 63 || !path.includes(':')) {
-    return null
-  }
-
-  const segments = path.split('/')
-  const results: string[] = []
-  let basePath = ''
-
-  segments.forEach((segment) => {
-    if (segment !== '' && !/\:/.test(segment)) {
-      basePath += '/' + segment
-    } else if (/\:/.test(segment)) {
-      if (segment.charCodeAt(segment.length - 1) === 63) {
-        if (results.length === 0 && basePath === '') {
-          results.push('/')
-        } else {
-          results.push(basePath)
-        }
-        const optionalSegment = segment.slice(0, -1)
-        basePath += '/' + optionalSegment
-        results.push(basePath)
-      } else {
-        basePath += '/' + segment
-      }
-    }
-  })
-
-  return results.filter((v, i, a) => a.indexOf(v) === i)
-}
-
 export const tryDecodeURIComponent = (str: string): string =>
   str.indexOf('%') !== -1 ? tryDecode(str, decodeURIComponent_) : str
 
@@ -241,10 +204,11 @@ const _getQueryParam = (
 
   let encoded
 
-  if (!multiple && key && key.indexOf('%') === -1 && key.indexOf('+') === -1) {
+  if (!multiple && key && !/[%+&=]/.test(key)) {
     // optimized for unencoded key
 
-    let keyIndex = url.indexOf('?', 8)
+    const queryIndex = url.indexOf('?', 8)
+    let keyIndex = queryIndex
     if (keyIndex === -1) {
       return undefined
     }
@@ -253,11 +217,19 @@ const _getQueryParam = (
     }
     while (keyIndex !== -1) {
       const trailingKeyCode = url.charCodeAt(keyIndex + key.length + 1)
-      if (trailingKeyCode === 61) {
-        const valueIndex = keyIndex + key.length + 2
-        const endIndex = url.indexOf('&', valueIndex)
-        return _decodeURI(url.slice(valueIndex, endIndex === -1 ? undefined : endIndex))
-      } else if (trailingKeyCode == 38 || isNaN(trailingKeyCode)) {
+      if (trailingKeyCode === 61 || trailingKeyCode === 38 || isNaN(trailingKeyCode)) {
+        // An earlier encoded key may decode to the same name.
+        if (
+          keyIndex > queryIndex &&
+          /(?:^|&)[^=&]*[%+]/.test(url.slice(queryIndex + 1, keyIndex))
+        ) {
+          break
+        }
+        if (trailingKeyCode === 61) {
+          const valueIndex = keyIndex + key.length + 2
+          const endIndex = url.indexOf('&', valueIndex)
+          return _decodeURI(url.slice(valueIndex, endIndex === -1 ? undefined : endIndex))
+        }
         return ''
       }
       keyIndex = url.indexOf(`&${key}`, keyIndex + 1)

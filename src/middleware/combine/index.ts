@@ -44,6 +44,7 @@ export const some = (...middleware: (MiddlewareHandler | Condition)[]): Middlewa
     }
 
     let lastError: unknown
+    let response: Response | undefined
     for (const handler of middleware) {
       try {
         const result = await handler(c, wrappedNext)
@@ -52,6 +53,8 @@ export const some = (...middleware: (MiddlewareHandler | Condition)[]): Middlewa
         } else if (result === false) {
           lastError = new Error('No successful middleware found')
           continue
+        } else if (result && result !== true) {
+          response = result
         }
         lastError = undefined
         break
@@ -65,6 +68,7 @@ export const some = (...middleware: (MiddlewareHandler | Condition)[]): Middlewa
     if (lastError) {
       throw lastError
     }
+    return response
   }
 }
 
@@ -107,6 +111,16 @@ export const every = (...middleware: (MiddlewareHandler | Condition)[]): Middlew
             const res = await m(c, next)
             if (res === false) {
               throw new Error('Unmet condition')
+            }
+            if (res === true) {
+              // A `Condition` reports a verdict, it does not call `next()` itself.
+              // Returning the boolean leaves `compose` assigning it to `c.res`, so
+              // the app resolves to `true` instead of a `Response` and the rest of
+              // the chain never runs. `some()` already continues here.
+              if (!c.finalized) {
+                await next()
+              }
+              return
             }
             return res
           },

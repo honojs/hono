@@ -1,6 +1,8 @@
 import { replaceUrlParam } from '../../client/utils'
 import type { Hono } from '../../hono'
-import type { Env, Schema } from '../../types'
+import { HonoBase } from '../../hono-base'
+import { TrieRouter } from '../../router/trie-router'
+import type { Env, H, RouterRoute, Schema } from '../../types'
 import { createPool } from '../../utils/concurrent'
 import { getExtension } from '../../utils/mime'
 import type { AddedSSGDataRequest, SSGParams } from './middleware'
@@ -12,6 +14,7 @@ import {
   filterStaticGenerateRoutes,
   isDynamicRoute,
   joinPaths,
+  removeParamRegExp,
 } from './utils'
 
 const DEFAULT_CONCURRENCY = 2 // default concurrency for ssg
@@ -34,6 +37,17 @@ export const DEFAULT_OUTPUT_DIR = './static'
 export interface FileSystemModule {
   writeFile(path: string, data: string | Uint8Array): Promise<void>
   mkdir(path: string, options: { recursive: boolean }): Promise<void | string>
+  /**
+   * Resolves symlinks. When it is given, files are not written through
+   * a symlink that points outside the output directory.
+   */
+  realpath?(path: string): Promise<string>
+  /**
+   * Reads the status of a path without following a symlink. When it is given
+   * with `realpath`, files are not written through a file symlink that points
+   * outside the output directory.
+   */
+  lstat?(path: string): Promise<{ isSymbolicLink(): boolean }>
 }
 
 /**
@@ -103,6 +117,10 @@ const determineExtension = (
   const extensionMap = userExtensionMap || defaultExtensionMap
   if (mimeType in extensionMap) {
     return extensionMap[mimeType]
+  }
+  const lowerCasedMimeType = mimeType.toLowerCase()
+  if (lowerCasedMimeType in extensionMap) {
+    return extensionMap[lowerCasedMimeType]
   }
   return getExtension(mimeType) || 'html'
 }
@@ -180,21 +198,23 @@ export interface SSGPlugin {
 
 export interface ToSSGOptions {
   dir?: string
-  /**
-   * @deprecated Use plugins[].beforeRequestHook instead.
-   */
-  beforeRequestHook?: BeforeRequestHook | BeforeRequestHook[]
-  /**
-   * @deprecated Use plugins[].afterResponseHook instead.
-   */
-  afterResponseHook?: AfterResponseHook | AfterResponseHook[]
-  /**
-   * @deprecated Use plugins[].afterGenerateHook instead.
-   */
-  afterGenerateHook?: AfterGenerateHook | AfterGenerateHook[]
   concurrency?: number
   extensionMap?: Record<string, string>
   plugins?: SSGPlugin[]
+}
+
+const createGetInfoApp = <E extends Env, S extends Schema, BasePath extends string>(
+  app: Hono<E, S, BasePath>,
+  targetPath: string,
+  path: string
+): HonoBase<E> => {
+  const router = new TrieRouter<[H, RouterRoute]>()
+  for (const route of app.routes) {
+    router.add(route.method, route.path === targetPath ? path : route.path, [route.handler, route])
+  }
+  const getInfoApp = new HonoBase<E>({ router, getPath: app.getPath })
+  getInfoApp.onError(app['errorHandler'])
+  return getInfoApp
 }
 
 /**
@@ -224,7 +244,9 @@ export const fetchRoutesContent = function* <
 
   for (const route of filterStaticGenerateRoutes(app)) {
     // GET Route Info
-    const thisRouteBaseURL = new URL(route.path, baseURL).toString()
+    const path = removeParamRegExp(route.path)
+    const getInfoApp = path === route.path ? app : createGetInfoApp(app, route.path, path)
+    const thisRouteBaseURL = new URL(path, baseURL).toString()
 
     let forGetInfoURLRequest = new Request(thisRouteBaseURL) as AddedSSGDataRequest
 
@@ -240,10 +262,10 @@ export const fetchRoutesContent = function* <
           forGetInfoURLRequest = maybeRequest as unknown as AddedSSGDataRequest
         }
 
-        await pool.run(() => app.fetch(forGetInfoURLRequest, { [SSG_CONTEXT]: true }))
+        await pool.run(() => getInfoApp.fetch(forGetInfoURLRequest, { [SSG_CONTEXT]: true }))
 
         if (!forGetInfoURLRequest.ssgParams) {
-          if (isDynamicRoute(route.path)) {
+          if (isDynamicRoute(path)) {
             resolveGetInfo(undefined)
             return
           }
@@ -261,7 +283,7 @@ export const fetchRoutesContent = function* <
               // eslint-disable-next-line no-async-promise-executor
               yield new Promise(async (resolveReq, rejectReq) => {
                 try {
-                  const replacedUrlParam = replaceUrlParam(route.path, param)
+                  const replacedUrlParam = replaceUrlParam(path, param)
                   let response = await pool.run(() =>
                     app.request(replacedUrlParam, requestInit, {
                       [SSG_CONTEXT]: true,
@@ -306,12 +328,14 @@ export const fetchRoutesContent = function* <
  * `saveContentToFile` is an experimental feature.
  * The API might be changed.
  */
-const createdDirs: Set<string> = new Set()
 export const saveContentToFile = async (
   data: Promise<{ routePath: string; content: string | ArrayBuffer; mimeType: string } | undefined>,
   fsModule: FileSystemModule,
   outDir: string,
-  extensionMap?: Record<string, string>
+  extensionMap?: Record<string, string>,
+  // Directories already created by the current run. It must not outlive the run:
+  // the output may be removed between runs, and a stale entry would skip `mkdir`.
+  createdDirs: Set<string> = new Set()
 ): Promise<string | undefined> => {
   const awaitedData = await data
   if (!awaitedData) {
@@ -325,6 +349,12 @@ export const saveContentToFile = async (
   if (dirPath !== '' && !createdDirs.has(dirPath)) {
     await fsModule.mkdir(dirPath, { recursive: true })
     createdDirs.add(dirPath)
+  }
+  if (fsModule.realpath) {
+    const realFilePath = (await fsModule.lstat?.(filePath).catch(() => undefined))?.isSymbolicLink()
+      ? await fsModule.realpath(filePath)
+      : joinPaths(await fsModule.realpath(dirPath || '.'), filePath.slice(dirPath.length))
+    ensureWithinOutDir(await fsModule.realpath(outDir), realFilePath)
   }
   if (typeof content === 'string') {
     await fsModule.writeFile(filePath, content)
@@ -374,27 +404,6 @@ export const toSSG: ToSSGInterface = async (app, fs, options) => {
   const beforeRequestHooks: BeforeRequestHook[] = []
   const afterResponseHooks: AfterResponseHook[] = []
   const afterGenerateHooks: AfterGenerateHook[] = []
-  if (options?.beforeRequestHook) {
-    beforeRequestHooks.push(
-      ...(Array.isArray(options.beforeRequestHook)
-        ? options.beforeRequestHook
-        : [options.beforeRequestHook])
-    )
-  }
-  if (options?.afterResponseHook) {
-    afterResponseHooks.push(
-      ...(Array.isArray(options.afterResponseHook)
-        ? options.afterResponseHook
-        : [options.afterResponseHook])
-    )
-  }
-  if (options?.afterGenerateHook) {
-    afterGenerateHooks.push(
-      ...(Array.isArray(options.afterGenerateHook)
-        ? options.afterGenerateHook
-        : [options.afterGenerateHook])
-    )
-  }
   for (const plugin of plugins) {
     if (plugin.beforeRequestHook) {
       beforeRequestHooks.push(
@@ -420,6 +429,9 @@ export const toSSG: ToSSGInterface = async (app, fs, options) => {
   }
   try {
     const outputDir = options?.dir ?? DEFAULT_OUTPUT_DIR
+    if (/^[\\/]+$/.test(outputDir)) {
+      throw new Error('The root directory cannot be used as the output directory')
+    }
     const concurrency = options?.concurrency ?? DEFAULT_CONCURRENCY
 
     const combinedBeforeRequestHook = combineBeforeRequestHooks(
@@ -428,6 +440,7 @@ export const toSSG: ToSSGInterface = async (app, fs, options) => {
     const combinedAfterResponseHook = combineAfterResponseHooks(
       afterResponseHooks.length > 0 ? afterResponseHooks : [(req) => req]
     )
+    const createdDirs: Set<string> = new Set()
     const getInfoGen = fetchRoutesContent(
       app,
       combinedBeforeRequestHook,
@@ -442,7 +455,9 @@ export const toSSG: ToSSGInterface = async (app, fs, options) => {
           }
           for (const content of getContentGen) {
             savePromises.push(
-              saveContentToFile(content, fs, outputDir, options?.extensionMap).catch((e) => e)
+              saveContentToFile(content, fs, outputDir, options?.extensionMap, createdDirs).catch(
+                (e) => e
+              )
             )
           }
         })

@@ -12,11 +12,12 @@ export const getMimeType = (
   if (!match) {
     return
   }
-  return mimes[match[1].toLowerCase()]
+  const mimeType = mimes[match[1].toLowerCase()]
+  return typeof mimeType === 'string' ? mimeType : undefined
 }
 
 export const getExtension = (mimeType: string): string | undefined => {
-  const baseType = mimeType.split(';', 1)[0].trim()
+  const baseType = mimeType.split(';', 1)[0].trim().toLowerCase()
   for (const ext in baseMimes) {
     const stored = baseMimes[ext]
     if (stored === mimeType || stored.split(';', 1)[0].trim() === baseType) {

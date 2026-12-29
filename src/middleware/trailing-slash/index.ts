@@ -16,6 +16,17 @@ type TrimTrailingSlashOptions = {
   alwaysRedirect?: boolean
 }
 
+const removeTrailingSlashes = (requestUrl: string): string => {
+  const url = new URL(requestUrl)
+  const path = url.pathname
+  let end = path.length
+  while (path[end - 1] === '/') {
+    end--
+  }
+  url.pathname = path.slice(0, end)
+  return url.toString()
+}
+
 /**
  * Trailing Slash Middleware for Hono.
  *
@@ -49,10 +60,7 @@ export const trimTrailingSlash = (options?: TrimTrailingSlashOptions): Middlewar
         c.req.path !== '/' &&
         c.req.path.at(-1) === '/'
       ) {
-        const url = new URL(c.req.url)
-        url.pathname = url.pathname.substring(0, url.pathname.length - 1)
-
-        return c.redirect(url.toString(), 301)
+        return c.redirect(removeTrailingSlashes(c.req.url), 301)
       }
     }
 
@@ -65,10 +73,7 @@ export const trimTrailingSlash = (options?: TrimTrailingSlashOptions): Middlewar
       c.req.path !== '/' &&
       c.req.path.at(-1) === '/'
     ) {
-      const url = new URL(c.req.url)
-      url.pathname = url.pathname.substring(0, url.pathname.length - 1)
-
-      c.res = c.redirect(url.toString(), 301)
+      c.res = c.redirect(removeTrailingSlashes(c.req.url), 301)
     }
   }
 }

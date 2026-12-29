@@ -1,5 +1,11 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { proxy } from '.'
 import { Hono } from '../../hono'
+
+const originalFetch = global.fetch
 
 describe('Proxy Middleware', () => {
   describe('proxy', () => {
@@ -243,6 +249,71 @@ describe('Proxy Middleware', () => {
       expect(res.headers.get('Transfer-Encoding')).toBeNull()
     })
 
+    it('drop Transfer-Encoding and Keep-Alive from the headers option', async () => {
+      const app = new Hono()
+      app.post('/proxy/:path', (c) =>
+        proxy(`https://example.com/${c.req.param('path')}`, {
+          ...c.req,
+          headers: { ...c.req.header(), 'X-Forwarded-Host': 'example.com' },
+        })
+      )
+
+      await app.request('/proxy/hop-by-hop', {
+        method: 'POST',
+        body: 'test',
+        headers: {
+          'Transfer-Encoding': 'chunked',
+          'Keep-Alive': 'timeout=5',
+          'Custom-Header': 'test',
+        },
+      })
+      const req = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][0]
+
+      expect(req.headers.get('Transfer-Encoding')).toBeNull()
+      expect(req.headers.get('Keep-Alive')).toBeNull()
+      expect(req.headers.get('Custom-Header')).toBe('test')
+      expect(req.headers.get('X-Forwarded-Host')).toBe('example.com')
+    })
+
+    it('drop Expect and Connection from the final request headers', async () => {
+      const app = new Hono()
+      app.post('/proxy/:path', (c) =>
+        proxy(`https://example.com/${c.req.param('path')}`, {
+          ...c.req,
+          headers: { ...c.req.header(), 'X-Forwarded-Host': 'example.com' },
+        })
+      )
+
+      await app.request('/proxy/hop-by-hop', {
+        method: 'POST',
+        body: 'test',
+        headers: {
+          Expect: '100-continue',
+          Connection: 'keep-alive, x-foo',
+          'Custom-Header': 'test',
+        },
+      })
+      const req = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][0]
+
+      expect(req.headers.get('Expect')).toBeNull()
+      expect(req.headers.get('Connection')).toBeNull()
+      expect(req.headers.get('Custom-Header')).toBe('test')
+    })
+
+    it('drop Expect from the raw request', async () => {
+      const app = new Hono()
+      app.post('/proxy/:path', (c) => proxy(`https://example.com/${c.req.param('path')}`, c.req))
+
+      await app.request('/proxy/hop-by-hop', {
+        method: 'POST',
+        body: 'test',
+        headers: { Expect: '100-continue' },
+      })
+      const req = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][0]
+
+      expect(req.headers.get('Expect')).toBeNull()
+    })
+
     it('remove response headers listed in the Connection header', async () => {
       const app = new Hono()
       app.get('/proxy/:path', (c) => proxy(`https://example.com/${c.req.param('path')}`))
@@ -351,6 +422,49 @@ describe('Proxy Middleware', () => {
       })
       expect(res.status).toBe(200)
       expect(await res.text()).toBe('custom fetch response. message:hi')
+    })
+  })
+
+  describe('proxy with the real fetch', () => {
+    const server = createServer((_, res) => res.end('rows'))
+    let url: string
+    setFlagsFromString('--expose-gc')
+    const gc = runInNewContext('gc') as () => void
+    const collectGarbage = async () => {
+      for (let i = 0; i < 5; i++) {
+        gc()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+    }
+
+    beforeAll(async () => {
+      await new Promise<void>((resolve) => server.listen(0, resolve))
+      url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+    })
+    beforeEach(() => {
+      global.fetch = originalFetch
+    })
+    afterAll(() => {
+      server.close()
+    })
+
+    it('keeps the body readable after a garbage collection', async () => {
+      const res = await proxy(url)
+      await collectGarbage()
+      expect(await res.text()).toBe('rows')
+    })
+
+    it('keeps the body readable after a garbage collection when a middleware sets a header', async () => {
+      const app = new Hono()
+      app.use(async (c, next) => {
+        await next()
+        c.header('x-proxied', '1')
+      })
+      app.get('/', () => proxy(url))
+      const res = await app.request('/')
+      await collectGarbage()
+      expect(res.headers.get('x-proxied')).toBe('1')
+      expect(await res.text()).toBe('rows')
     })
   })
 })
