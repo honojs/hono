@@ -39,21 +39,22 @@ type LocalJSXContexts = [JSXContext<unknown>, unknown][] | undefined
 type SupportedElement = HTMLElement | SVGElement | MathMLElement
 
 /**
- * Functions that give the existing DOM nodes to the first render of `hydrateRoot()`.
+ * Options of `hydrateRoot()` that give the existing DOM nodes to the first render.
  * A returned node is used and stays where it is. When nothing is returned, a new node is created and
- * appended to the end of `parent`. To put it in another place, insert a new node and return it.
- * Nodes in the root that are not returned are not removed.
- * Content that `Suspense` shows after it waited is not in the first render, so it is created.
- * @experimental The names and the order of the calls may change.
+ * appended to `parent`. Nodes in the root that are not returned are not removed.
  */
 export type HydrateAdopt = {
-  /** Return the text node to use. Its content is not changed. */
-  adoptText: (parent: Container, text: string) => Text | undefined
+  /**
+   * Return the text node to use. Its content is not changed.
+   * @experimental The name and the order of the calls may change.
+   */
+  adoptText?: (parent: Container, text: string) => Text | undefined
   /**
    * Return the element to use.
    * `applied` is the props that the element already has. They are not written in the first render.
+   * @experimental The name and the order of the calls may change.
    */
-  adoptElement: (
+  adoptElement?: (
     parent: Container,
     tag: string,
     props: Props,
@@ -567,7 +568,7 @@ const applyNodeObject = (
           child.e.textContent = child.t
         }
         child.d = false
-        el = child.e ||= adopt?.adoptText(container, child.t) || document.createTextNode(child.t)
+        el = child.e ||= adopt?.adoptText?.(container, child.t) || document.createTextNode(child.t)
         if (child.g && !child.u) {
           child.u = child.g.subscribe((v) => {
             const t = signalToText(v)
@@ -579,7 +580,7 @@ const applyNodeObject = (
       } else {
         const isCreated = !child.e
         const adopted = isCreated
-          ? adopt?.adoptElement(container, child.tag as string, child.props, child.n)
+          ? adopt?.adoptElement?.(container, child.tag as string, child.props, child.n)
           : undefined
         el = child.e ||=
           adopted?.element ||

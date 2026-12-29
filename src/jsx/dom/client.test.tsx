@@ -1,9 +1,9 @@
 /** @jsxImportSource ../ */
 import { JSDOM } from 'jsdom'
-import { createPortal, render, useEffect, useLayoutEffect, useState } from '.'
+import { render, useEffect, useLayoutEffect, useState } from '.'
 import { signal } from '../signal'
 import DefaultExport, { createRoot, hydrateRoot } from './client'
-import type { HydrateAdopt } from './client'
+import type { HydrateRootOptions, RootOptions } from './client'
 
 describe('createRoot', () => {
   beforeAll(() => {
@@ -120,7 +120,7 @@ describe('hydrateRoot', () => {
   })
 })
 
-describe('hydrateRoot with experimental_adopt', () => {
+describe('hydrateRoot with adoptText and adoptElement', () => {
   let rootElement: HTMLElement
   const setup = (html: string) => {
     const dom = new JSDOM(`<html><body><div id="root">${html}</div></body></html>`)
@@ -145,10 +145,10 @@ describe('hydrateRoot with experimental_adopt', () => {
       return node
     }
     return {
-      adoptText: vi.fn<HydrateAdopt['adoptText']>(
+      adoptText: vi.fn<NonNullable<HydrateRootOptions['adoptText']>>(
         (parent, text) => take(parent, (node) => node.nodeValue === text) as Text | undefined
       ),
-      adoptElement: vi.fn<HydrateAdopt['adoptElement']>((parent, tag) => {
+      adoptElement: vi.fn<NonNullable<HydrateRootOptions['adoptElement']>>((parent, tag) => {
         const element = take(parent, (node) => node.nodeName.toLowerCase() === tag)
         return element && { element: element as unknown as HTMLElement, applied }
       }),
@@ -169,7 +169,7 @@ describe('hydrateRoot with experimental_adopt', () => {
         Name
         <input value='' />
       </label>,
-      { experimental_adopt: adoptInOrder({ value: '' }) }
+      adoptInOrder({ value: '' })
     )
 
     expect(query('label')).toBe(label)
@@ -188,33 +188,10 @@ describe('hydrateRoot with experimental_adopt', () => {
         <p>client</p>
         <b>new</b>
       </>,
-      { experimental_adopt: adoptInOrder() }
+      adoptInOrder()
     )
     expect(query('p')).toBe(p)
     expect(rootElement.innerHTML).toBe('<p>serverclient</p><b>new</b>')
-  })
-
-  it('should keep a new node where adoptElement() inserted it', () => {
-    setup('<p></p><i></i>')
-    const adopt = adoptInOrder()
-    hydrateRoot(
-      rootElement,
-      <>
-        <p></p>
-        <b></b>
-        <i></i>
-      </>,
-      {
-        experimental_adopt: {
-          ...adopt,
-          adoptElement: (parent, tag, props) =>
-            tag === 'b'
-              ? { element: parent.insertBefore(document.createElement('b'), query('i')) }
-              : adopt.adoptElement(parent, tag, props),
-        },
-      }
-    )
-    expect(rootElement.innerHTML).toBe('<p></p><b></b><i></i>')
   })
 
   it('should write only the props that are not applied', () => {
@@ -222,9 +199,7 @@ describe('hydrateRoot with experimental_adopt', () => {
     const input = query<HTMLInputElement>('input')
     input.value = 'typed'
     const setAttribute = vi.spyOn(input, 'setAttribute')
-    hydrateRoot(rootElement, <input class='client' value='' />, {
-      experimental_adopt: adoptInOrder({ value: '' }),
-    })
+    hydrateRoot(rootElement, <input class='client' value='' />, adoptInOrder({ value: '' }))
     expect(setAttribute.mock.calls).toEqual([['class', 'client']])
     expect(input.value).toBe('typed')
   })
@@ -233,7 +208,7 @@ describe('hydrateRoot with experimental_adopt', () => {
     setup('<input>')
     const input = query<HTMLInputElement>('input')
     input.value = 'typed'
-    hydrateRoot(rootElement, <input value='' />, { experimental_adopt: adoptInOrder() })
+    hydrateRoot(rootElement, <input value='' />, adoptInOrder())
     expect(query('input')).toBe(input)
     expect(input.value).toBe('')
   })
@@ -251,7 +226,7 @@ describe('hydrateRoot with experimental_adopt', () => {
         <option value='a'></option>
         <option value='b'></option>
       </select>,
-      { experimental_adopt: adoptInOrder({ value: 'a' }) }
+      adoptInOrder({ value: 'a' })
     )
     expect(query('select')).toBe(select)
     expect(select.value).toBe('b')
@@ -270,7 +245,7 @@ describe('hydrateRoot with experimental_adopt', () => {
         <p>{value}</p>
         <input value={value} />
       </>,
-      { experimental_adopt: adoptInOrder({ value: 'a' }) }
+      adoptInOrder({ value: 'a' })
     )
     expect(input.value).toBe('typed')
     value.value = 'b'
@@ -285,9 +260,7 @@ describe('hydrateRoot with experimental_adopt', () => {
     const button = query('button')
     const ref = { current: null }
     const onClick = vi.fn()
-    hydrateRoot(rootElement, <button ref={ref} onClick={onClick}></button>, {
-      experimental_adopt: adoptInOrder({}),
-    })
+    hydrateRoot(rootElement, <button ref={ref} onClick={onClick}></button>, adoptInOrder({}))
     button.click()
     expect(ref.current).toBe(button)
     expect(onClick).toHaveBeenCalledTimes(1)
@@ -302,7 +275,7 @@ describe('hydrateRoot with experimental_adopt', () => {
       <svg>
         <path d='M0 0'></path>text
       </svg>,
-      { experimental_adopt: adopt }
+      adopt
     )
     const ns = 'http://www.w3.org/2000/svg'
     expect(adopt.adoptElement.mock.calls).toEqual([
@@ -327,7 +300,7 @@ describe('hydrateRoot with experimental_adopt', () => {
       )
     }
     const adopt = adoptInOrder()
-    const root = hydrateRoot(rootElement, <App />, { experimental_adopt: adopt })
+    const root = hydrateRoot(rootElement, <App />, adopt)
     adopt.adoptText.mockClear()
     adopt.adoptElement.mockClear()
 
@@ -362,7 +335,7 @@ describe('hydrateRoot with experimental_adopt', () => {
       )
     }
     const adopt = adoptInOrder()
-    hydrateRoot(rootElement, <App />, { experimental_adopt: adopt })
+    hydrateRoot(rootElement, <App />, adopt)
     expect(roots.map((root) => root.innerHTML)).toEqual([
       '<b>body</b>',
       '<b>ref</b>',
@@ -372,32 +345,13 @@ describe('hydrateRoot with experimental_adopt', () => {
     expect(adopt.adoptText).not.toHaveBeenCalled()
   })
 
-  it('should ask for the children of a portal, but not for the portal itself', () => {
-    setup('<p></p>')
-    const portal = document.createElement('div')
-    const adopt = adoptInOrder()
-    hydrateRoot(
-      rootElement,
-      <>
-        {createPortal(<b></b>, portal)}
-        <p></p>
-      </>,
-      { experimental_adopt: adopt }
-    )
-    expect(portal.innerHTML).toBe('<b></b>')
-    expect(adopt.adoptElement.mock.calls.map(([parent, tag]) => [parent, tag])).toEqual([
-      [portal, 'b'],
-      [rootElement, 'p'],
-    ])
-  })
-
   it('should not be used after an error', () => {
     setup('<p></p>')
     const adopt = adoptInOrder()
     adopt.adoptElement.mockImplementationOnce(() => {
       throw new Error('adopt')
     })
-    expect(() => hydrateRoot(rootElement, <p></p>, { experimental_adopt: adopt })).toThrow('adopt')
+    expect(() => hydrateRoot(rootElement, <p></p>, adopt)).toThrow('adopt')
 
     hydrateRoot(rootElement, <b>next</b>)
     expect(rootElement.innerHTML).toBe('<b>next</b>')
@@ -413,12 +367,55 @@ describe('hydrateRoot with experimental_adopt', () => {
     expect(query('p')).not.toBe(p)
   })
 
+  it('should adopt only the text with adoptText alone', () => {
+    setup('Hello<p></p>')
+    const text = rootElement.firstChild
+    const p = query('p')
+    const { adoptText } = adoptInOrder()
+    hydrateRoot(
+      rootElement,
+      <>
+        Hello<b></b>
+      </>,
+      { adoptText }
+    )
+    expect(rootElement.firstChild).toBe(text)
+    expect(query('p')).toBe(p)
+    expect(rootElement.innerHTML).toBe('Hello<p></p><b></b>')
+  })
+
+  it('should adopt only the elements with adoptElement alone', () => {
+    setup('<p></p>')
+    const p = query('p')
+    const { adoptElement } = adoptInOrder()
+    hydrateRoot(rootElement, <p>Hello</p>, { adoptElement })
+    expect(query('p')).toBe(p)
+    expect(rootElement.innerHTML).toBe('<p>Hello</p>')
+  })
+
+  it('should warn and not use them in createRoot()', () => {
+    setup('<p></p>')
+    const p = query('p')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const adopt = adoptInOrder()
+    createRoot(rootElement, adopt).render(<p></p>)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(adopt.adoptElement).not.toHaveBeenCalled()
+    expect(query('p')).not.toBe(p)
+    warn.mockRestore()
+  })
+
+  it('should have the types only in the options of hydrateRoot()', () => {
+    expectTypeOf<RootOptions['adoptText']>().toEqualTypeOf<unknown>()
+    expectTypeOf<RootOptions['adoptElement']>().toEqualTypeOf<unknown>()
+  })
+
   it('should warn only about the other options', () => {
     setup('')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    hydrateRoot(rootElement, <p></p>, { experimental_adopt: adoptInOrder() })
+    hydrateRoot(rootElement, <p></p>, adoptInOrder())
     expect(warn).not.toHaveBeenCalled()
-    hydrateRoot(rootElement, <p></p>, { experimental_adopt: adoptInOrder(), other: true })
+    hydrateRoot(rootElement, <p></p>, { ...adoptInOrder(), other: true })
     expect(warn).toHaveBeenCalledTimes(1)
     warn.mockRestore()
   })

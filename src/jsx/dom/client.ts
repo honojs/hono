@@ -8,20 +8,12 @@ import { useState } from '../hooks'
 import { buildNode, renderNode } from './render'
 import type { HydrateAdopt, NodeObject } from './render'
 
-export type { HydrateAdopt } from './render'
-
 export interface Root {
   render(children: Child): void
   unmount(): void
 }
 export type RootOptions = Record<string, unknown>
-export type HydrateRootOptions = RootOptions & {
-  /**
-   * Use the existing DOM nodes in the first render.
-   * @experimental
-   */
-  experimental_adopt?: HydrateAdopt
-}
+export type HydrateRootOptions = RootOptions & HydrateAdopt
 
 const buildRoot = (
   element: HTMLElement | DocumentFragment,
@@ -83,10 +75,10 @@ export const createRoot = (
 
 /**
  * Create a root object and hydrate app to the target element.
- * In hono/jsx/dom, hydrate is equivalent to render, unless `experimental_adopt` is given.
+ * In hono/jsx/dom, hydrate is equivalent to render, unless `adoptText` or `adoptElement` is given.
  * @param element Render target
  * @param reactNode A JSXNode to render
- * @param options Options for hydrateRoot (only `experimental_adopt` is supported)
+ * @param options Options for hydrateRoot (only `adoptText` and `adoptElement` are supported)
  * @returns Root object has `render` and `unmount` methods
  */
 export const hydrateRoot = (
@@ -94,8 +86,8 @@ export const hydrateRoot = (
   reactNode: Child,
   options: HydrateRootOptions = {}
 ): Root => {
-  const { experimental_adopt: adopt, ...rest } = options
-  const root = buildRoot(element, rest, adopt)
+  const { adoptText, adoptElement, ...rest } = options
+  const root = buildRoot(element, rest, adoptText || adoptElement ? options : undefined)
   root.render(reactNode)
   return root
 }
