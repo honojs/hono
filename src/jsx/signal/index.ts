@@ -90,7 +90,7 @@ const unsubscribe = (source: Reactive, observer: Reactive): void => {
 const track = (source: Reactive): void => {
   const observer = currentObserver
   if (observer) {
-    observer.d!.set(source, source.v)
+    observer.d?.set(source, source.v)
     if (!observer.s || observer.s.size) {
       subscribe(source, observer)
     }
@@ -169,19 +169,42 @@ const notify = (source: Reactive): void => {
   }
 }
 
+const createSubscription = (source: Reactive, fn: () => void): (() => void) => {
+  let version: number | undefined
+  let disposed = false
+  const run = () => {
+    if (!disposed) {
+      source.r?.()
+      if (source.v !== version) {
+        version = source.v
+        unsubscribe(source, observer)
+        runWith(observer, fn)
+      }
+    }
+  }
+  const observer: Reactive = { v: 0, n: () => pendingEffects.add(run) }
+  run()
+  return () => {
+    disposed = true
+    pendingEffects.delete(run)
+    unsubscribe(source, observer)
+  }
+}
+
 const createSubscribe =
-  <T>(read: () => T) =>
+  <T>(source: Reactive & { readonly value: T }) =>
   (fn: (value: T) => void): (() => void) => {
     let initialized = false
     let prev: T
-    return effect(() => {
-      const value = read()
+    const run = () => {
+      const value = source.value
       if (!initialized || !Object.is(prev, value)) {
         initialized = true
         prev = value
         untracked(() => fn(value))
       }
-    })
+    }
+    return isServerRender || currentObserver?.h ? effect(run) : createSubscription(source, run)
   }
 
 // A signal created outside a component is shared by all requests on the server. The server render
@@ -197,102 +220,106 @@ const warnSharedWrite = (): void => {
   }
 }
 
-const createSignal = <T>(initialValue: T): Signal<T> => {
-  let value = initialValue
-  const reactive: Reactive = { v: 0, s: new Set() }
-  const shared = !isServerRender
-  const read = () => {
-    if (shared && isServerRender) {
-      if (reactive.v) {
+class SignalNode<T> implements Signal<T> {
+  readonly [SIGNAL] = true
+  v = 0
+  s: Set<Reactive> = new Set()
+  a: T // initial value
+  b: T // current value
+  o = !isServerRender // shared by all requests on the server
+  peek = (): T => (this.o && isServerRender ? this.a : this.b)
+  subscribe = createSubscribe(this)
+
+  constructor(initialValue: T) {
+    this.a = this.b = initialValue
+  }
+
+  get value(): T {
+    if (this.o && isServerRender) {
+      if (this.v) {
         warnSharedWrite()
       }
-      return initialValue
+      return this.a
     }
-    track(reactive)
-    return value
+    track(this)
+    return this.b
   }
-  return {
-    [SIGNAL]: true,
-    get value() {
-      return read()
-    },
-    set value(newValue: T) {
-      if (!Object.is(value, newValue)) {
-        value = newValue
-        reactive.v++
-        globalVersion++
-        notify(reactive)
-      }
-    },
-    peek: () => (shared && isServerRender ? initialValue : value),
-    subscribe: createSubscribe(read),
+
+  set value(newValue: T) {
+    if (!Object.is(this.b, newValue)) {
+      this.b = newValue
+      this.v++
+      globalVersion++
+      notify(this)
+    }
   }
 }
 
-const createComputed = <T>(fn: () => T): ReadonlySignal<T> => {
-  let value: T
-  let error: unknown
-  let state = 0 // 0: not computed, 1: computing, 2: has a value, 3: has an error
-  let isNotified = false // a dependency may have changed. it is notified only while it has subscribers
-  let checkedAt = -1 // `globalVersion` when it was confirmed to be up to date
-  const reactive: Reactive = {
-    v: 0,
-    s: new Set(),
-    d: new Map(),
-    n: () => {
-      if (!isNotified) {
-        isNotified = true
-        notify(reactive)
-      }
-    },
-    r: () => {
-      if (state === 1) {
-        throw new Error('Cycle detected')
-      }
-      // With subscribers, it is notified of a change. Without them, nothing has changed if no
-      // signal was written since the last check.
-      if (state && (reactive.s!.size ? !isNotified : checkedAt === globalVersion)) {
-        return
-      }
-      if (!state || isStale(reactive)) {
-        const prevState = state
-        const prevValue = value
-        untrack(reactive)
-        state = 1
-        try {
-          value = runWith(reactive, fn)
-          state = 2
-        } catch (e) {
-          error = e
-          state = 3
-        }
-        if (state === 3 || state !== prevState || !Object.is(prevValue, value)) {
-          reactive.v++
-        }
-      }
-      isNotified = false
-      checkedAt = globalVersion
-    },
+class ComputedNode<T> implements ReadonlySignal<T> {
+  readonly [SIGNAL] = true
+  v = 0
+  s: Set<Reactive> = new Set()
+  d: Map<Reactive, number> = new Map()
+  f: () => T
+  b: T | undefined = undefined // current value
+  e: unknown = undefined // error
+  t = 0 // 0: not computed, 1: computing, 2: has a value, 3: has an error
+  m = false // a dependency may have changed. it is notified only while it has subscribers
+  g = -1 // `globalVersion` when it was confirmed to be up to date
+  o = !isServerRender // shared by all requests on the server
+  peek = (): T => untracked(() => this.value)
+  subscribe = createSubscribe(this)
+
+  constructor(fn: () => T) {
+    this.f = fn
   }
-  const shared = !isServerRender
-  const read = () => {
-    if (shared && isServerRender) {
-      return fn()
+
+  get value(): T {
+    if (this.o && isServerRender) {
+      return this.f()
     }
-    reactive.r!()
-    track(reactive)
-    if (state === 3) {
-      throw error
+    this.r()
+    track(this)
+    if (this.t === 3) {
+      throw this.e
     }
-    return value
+    return this.b as T
   }
-  return {
-    [SIGNAL]: true,
-    get value() {
-      return read()
-    },
-    peek: () => untracked(read),
-    subscribe: createSubscribe(read),
+
+  n(): void {
+    if (!this.m) {
+      this.m = true
+      notify(this)
+    }
+  }
+
+  r(): void {
+    if (this.t === 1) {
+      throw new Error('Cycle detected')
+    }
+    // With subscribers, it is notified of a change. Without them, nothing has changed if no
+    // signal was written since the last check.
+    if (this.t && (this.s.size ? !this.m : this.g === globalVersion)) {
+      return
+    }
+    if (!this.t || isStale(this)) {
+      const prevState = this.t
+      const prevValue = this.b
+      untrack(this)
+      this.t = 1
+      try {
+        this.b = runWith(this, this.f)
+        this.t = 2
+      } catch (e) {
+        this.e = e
+        this.t = 3
+      }
+      if (this.t === 3 || this.t !== prevState || !Object.is(prevValue, this.b)) {
+        this.v++
+      }
+    }
+    this.m = false
+    this.g = globalVersion
   }
 }
 
@@ -433,7 +460,7 @@ signalHook.r = (fn) => {
  * ```
  */
 export const signal = <T>(initialValue: T): Signal<T> =>
-  perComponent(0, (getInitialValue) => createSignal(getInitialValue()), initialValue)
+  perComponent(0, (getInitialValue) => new SignalNode(getInitialValue()), initialValue)
 
 /**
  * Create a read-only signal derived from other signals.
@@ -452,7 +479,7 @@ export const computed = <T>(fn: () => T): ReadonlySignal<T> =>
     1,
     (getFn) => {
       const rendered = currentObserver?.p
-      return createComputed(() => {
+      return new ComputedNode(() => {
         if (rendered) {
           track(rendered)
         }
