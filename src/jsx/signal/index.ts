@@ -253,6 +253,10 @@ class SignalNode<T> implements Signal<T> {
       notify(this)
     }
   }
+
+  toJSON(): { value: T } {
+    return { value: this.value }
+  }
 }
 
 class ComputedNode<T> implements ReadonlySignal<T> {
@@ -284,6 +288,10 @@ class ComputedNode<T> implements ReadonlySignal<T> {
       throw this.e
     }
     return this.b as T
+  }
+
+  toJSON(): { value: T } {
+    return { value: this.value }
   }
 
   n(): void {

@@ -68,6 +68,13 @@ describe('signal', () => {
     }
   })
 
+  it('should be serialized to JSON with the value', () => {
+    const count = signal(1)
+    expect(JSON.stringify(count)).toBe('{"value":1}')
+    expect(JSON.stringify(computed(() => count.value * 2))).toBe('{"value":2}')
+    expect(JSON.stringify({ count })).toBe('{"count":{"value":1}}')
+  })
+
   it('should work with destructured peek() and subscribe()', () => {
     const count = signal(1)
     for (const target of [count, computed(() => count.value)]) {
