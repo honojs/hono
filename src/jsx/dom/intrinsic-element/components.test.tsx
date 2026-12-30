@@ -38,6 +38,39 @@ describe('intrinsic element', () => {
   })
 
   describe('document metadata', () => {
+    it('should be preserved when an ancestor is unmounted', async () => {
+      const App = () => {
+        const [show, setShow] = useState(true)
+        return (
+          <div>
+            {show && (
+              <section>
+                <title>Document Title</title>
+                <script src='script.js' async={true} />
+                <style href='red' precedence='default'>
+                  {'body { color: red; }'}
+                </style>
+              </section>
+            )}
+            <button onClick={() => setShow(false)}>hide</button>
+          </div>
+        )
+      }
+      render(<App />, root)
+      const script = document.head.querySelector('script')
+      const style = document.head.querySelector('style')
+      expect(document.head.querySelector('title')).not.toBeNull()
+
+      root.querySelector('button')?.click()
+      await Promise.resolve()
+
+      expect(root.innerHTML).toBe('<div><button>hide</button></div>')
+      expect(document.head.querySelector('title')).toBeNull()
+      expect(document.head.querySelector('script')).toBe(script)
+      expect(document.head.querySelector('style')).toBe(style)
+      expect(style?.textContent).toBe('body { color: red; }')
+    })
+
     describe('title element', () => {
       it('should be inserted into head', () => {
         const App = () => {
