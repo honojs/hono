@@ -6,7 +6,6 @@
 import type { Context, ExecutionContext } from '../../context'
 import type { Hono } from '../../hono'
 import type { MiddlewareHandler } from '../../types'
-import { parseBody } from '../../utils/body'
 
 type MethodOverrideOptions = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -102,21 +101,21 @@ export const methodOverride = (options: MethodOverrideOptions): MiddlewareHandle
       }
       // Content-Type is `application/x-www-form-urlencoded`
       if (mediaType === 'application/x-www-form-urlencoded') {
-        const params = await parseBody<Record<string, string>>(clonedRequest)
-        const method = params[methodFormName]
+        const params = new URLSearchParams(await clonedRequest.text())
+        const method = params.getAll(methodFormName).at(-1)
         if (method) {
-          delete params[methodFormName]
+          params.delete(methodFormName)
           const newHeaders = new Headers(newRequest.headers)
           newHeaders.delete('content-length')
-          const request = isBodylessMethod(method as string)
+          const request = isBodylessMethod(method)
             ? new Request(c.req.url, {
                 headers: withoutBodyHeaders(newHeaders),
-                method: method as string,
+                method,
               })
             : new Request(newRequest, {
-                body: new URLSearchParams(params),
+                body: params,
                 headers: newHeaders,
-                method: method as string,
+                method,
               })
           return app.fetch(request, c.env, getExecutionCtx(c))
         }

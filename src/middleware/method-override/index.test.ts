@@ -82,6 +82,59 @@ describe('Method Override Middleware', () => {
     })
 
     describe('application/x-www-form-urlencoded', () => {
+      it.each(['tag', 'tag[]'])('Should preserve repeated %s fields', async (field) => {
+        const app = new Hono()
+        app.use('/posts', methodOverride({ app }))
+        app.delete('/posts', async (c) => {
+          const form = await c.req.formData()
+          return c.json({ values: form.getAll(field), methodField: form.get('_method') })
+        })
+        const params = new URLSearchParams([
+          ['_method', 'DELETE'],
+          [field, 'first'],
+          [field, 'second'],
+        ])
+        const res = await app.request('/posts', { method: 'POST', body: params })
+        expect(res.status).toBe(200)
+        expect(await res.json()).toEqual({ values: ['first', 'second'], methodField: null })
+      })
+
+      it('Should keep the order of the fields', async () => {
+        const app = new Hono()
+        app.use('/posts', methodOverride({ app }))
+        app.delete('/posts', async (c) => c.text(await c.req.text()))
+        const fields = [
+          ['tag', 'a'],
+          ['tag[]', 'x'],
+          ['tag', 'b'],
+          ['tag[]', 'y'],
+        ]
+        const res = await app.request('/posts', {
+          method: 'POST',
+          body: new URLSearchParams([...fields, ['_method', 'DELETE']]),
+        })
+        expect(res.status).toBe(200)
+        expect([...new URLSearchParams(await res.text())]).toEqual(fields)
+      })
+
+      it('Should use the last method field when it is repeated', async () => {
+        const app = new Hono()
+        app.use('/posts', methodOverride({ app }))
+        app.on(['put', 'delete'], '/posts', async (c) =>
+          c.json({ method: c.req.method, body: await c.req.text() })
+        )
+        const res = await app.request('/posts', {
+          method: 'POST',
+          body: new URLSearchParams([
+            ['_method', 'PUT'],
+            ['message', 'Hello'],
+            ['_method', 'DELETE'],
+          ]),
+        })
+        expect(res.status).toBe(200)
+        expect(await res.json()).toEqual({ method: 'DELETE', body: 'message=Hello' })
+      })
+
       it('Should override POST to DELETE', async () => {
         const params = new URLSearchParams()
         params.append('message', 'Hello')
