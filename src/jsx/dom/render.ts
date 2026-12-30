@@ -54,6 +54,7 @@ export type HydrateAdopt = {
   /**
    * Return the element to use.
    * `applied` is the props that the element already has. They are not written in the first render.
+   * A signal itself in `applied` silently stops its updates. Pass its current value with `peek()`.
    * @experimental The name and the order of the calls may change.
    */
   adoptElement?: (
