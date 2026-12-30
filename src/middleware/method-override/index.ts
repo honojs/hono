@@ -6,6 +6,7 @@
 import type { Context, ExecutionContext } from '../../context'
 import type { Hono } from '../../hono'
 import type { MiddlewareHandler } from '../../types'
+import { parseBody } from '../../utils/body'
 
 type MethodOverrideOptions = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,6 +31,15 @@ type MethodOverrideOptions = {
 )
 
 const DEFAULT_METHOD_FORM_NAME = '_method'
+
+const isBodylessMethod = (method: string) => /^(?:GET|HEAD)$/i.test(method)
+
+const withoutBodyHeaders = (headers: Headers) => {
+  const newHeaders = new Headers(headers)
+  newHeaders.delete('content-type')
+  newHeaders.delete('content-length')
+  return newHeaders
+}
 
 /**
  * Method Override Middleware for Hono.
@@ -58,45 +68,56 @@ const DEFAULT_METHOD_FORM_NAME = '_method'
  */
 export const methodOverride = (options: MethodOverrideOptions): MiddlewareHandler =>
   async function methodOverride(c, next) {
-    if (c.req.method === 'GET') {
+    if (/^(?:GET|HEAD|OPTIONS)$/.test(c.req.method)) {
       return await next()
     }
 
     const app = options.app
     // Method override by form
     if (!(options.header || options.query)) {
-      const contentType = c.req.header('content-type')
+      const mediaType = c.req.header('content-type')?.split(';')[0].trim().toLowerCase()
       const methodFormName = options.form || DEFAULT_METHOD_FORM_NAME
       const clonedRequest = c.req.raw.clone()
       const newRequest = clonedRequest.clone()
       // Content-Type is `multipart/form-data`
-      if (contentType?.startsWith('multipart/form-data')) {
+      if (mediaType === 'multipart/form-data') {
         const form = await clonedRequest.formData()
         const method = form.get(methodFormName)
         if (method) {
-          const newForm = await newRequest.formData()
-          newForm.delete(methodFormName)
-          const newHeaders = new Headers(clonedRequest.headers)
-          newHeaders.delete('content-type')
-          newHeaders.delete('content-length')
-          const request = new Request(c.req.url, {
-            body: newForm,
-            headers: newHeaders,
-            method: method as string,
-          })
+          const newHeaders = withoutBodyHeaders(clonedRequest.headers)
+          let request: Request
+          if (isBodylessMethod(method as string)) {
+            request = new Request(c.req.url, { headers: newHeaders, method: method as string })
+          } else {
+            const newForm = await newRequest.formData()
+            newForm.delete(methodFormName)
+            request = new Request(c.req.url, {
+              body: newForm,
+              headers: newHeaders,
+              method: method as string,
+            })
+          }
           return app.fetch(request, c.env, getExecutionCtx(c))
         }
       }
       // Content-Type is `application/x-www-form-urlencoded`
-      if (contentType?.startsWith('application/x-www-form-urlencoded')) {
-        const params = new URLSearchParams(await clonedRequest.text())
-        const method = params.getAll(methodFormName).at(-1)
+      if (mediaType === 'application/x-www-form-urlencoded') {
+        const params = await parseBody<Record<string, string>>(clonedRequest)
+        const method = params[methodFormName]
         if (method) {
-          params.delete(methodFormName)
-          const request = new Request(newRequest, {
-            body: params,
-            method,
-          })
+          delete params[methodFormName]
+          const newHeaders = new Headers(newRequest.headers)
+          newHeaders.delete('content-length')
+          const request = isBodylessMethod(method as string)
+            ? new Request(c.req.url, {
+                headers: withoutBodyHeaders(newHeaders),
+                method: method as string,
+              })
+            : new Request(newRequest, {
+                body: new URLSearchParams(params),
+                headers: newHeaders,
+                method: method as string,
+              })
           return app.fetch(request, c.env, getExecutionCtx(c))
         }
       }
@@ -108,10 +129,12 @@ export const methodOverride = (options: MethodOverrideOptions): MiddlewareHandle
       if (method) {
         const newHeaders = new Headers(c.req.raw.headers)
         newHeaders.delete(headerName)
-        const request = new Request(c.req.raw, {
-          headers: newHeaders,
-          method,
-        })
+        const request = isBodylessMethod(method)
+          ? new Request(c.req.url, { headers: withoutBodyHeaders(newHeaders), method })
+          : new Request(c.req.raw, {
+              headers: newHeaders,
+              method,
+            })
         return app.fetch(request, c.env, getExecutionCtx(c))
       }
     }
@@ -122,12 +145,14 @@ export const methodOverride = (options: MethodOverrideOptions): MiddlewareHandle
       if (method) {
         const url = new URL(c.req.url)
         url.searchParams.delete(queryName)
-        const requestInit: RequestInit & { duplex?: 'half' } = {
-          body: c.req.raw.body,
-          headers: c.req.raw.headers,
-          method,
-          duplex: c.req.raw.body ? 'half' : undefined,
-        }
+        const requestInit: RequestInit & { duplex?: 'half' } = isBodylessMethod(method)
+          ? { headers: withoutBodyHeaders(c.req.raw.headers), method }
+          : {
+              body: c.req.raw.body,
+              headers: c.req.raw.headers,
+              method,
+              duplex: c.req.raw.body ? 'half' : undefined,
+            }
         const request = new Request(url.toString(), requestInit)
         return app.fetch(request, c.env, getExecutionCtx(c))
       }
