@@ -3,10 +3,9 @@
  * JWK Auth Middleware for Hono.
  */
 
-import type { Context } from '../../context'
+import type { Context, MiddlewareHandler } from '../..'
 import { getCookie, getSignedCookie } from '../../helper/cookie'
 import { HTTPException } from '../../http-exception'
-import type { MiddlewareHandler } from '../../types'
 import type { CookiePrefixOptions } from '../../utils/cookie'
 import { Jwt } from '../../utils/jwt'
 import '../../context'

@@ -2,9 +2,8 @@
  * @module
  * Language module for Hono.
  */
-import type { Context } from '../../context'
+import type { Context, MiddlewareHandler } from '../..'
 import { setCookie, getCookie } from '../../helper/cookie'
-import type { MiddlewareHandler } from '../../types'
 import { parseAccept } from '../../utils/accept'
 
 export type DetectorType = 'path' | 'querystring' | 'cookie' | 'header'

@@ -3,8 +3,7 @@
  * Server-Timing Middleware for Hono.
  */
 
-import type { Context } from '../../context'
-import type { MiddlewareHandler } from '../../types'
+import type { Context, MiddlewareHandler } from '../..'
 import '../../context'
 
 export type TimingVariables = {
