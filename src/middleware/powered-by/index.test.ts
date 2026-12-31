@@ -34,4 +34,15 @@ describe('Powered by Middleware', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('X-Powered-By')).toBe('Foo')
   })
+
+  it('Should set the header on a response with immutable headers', async () => {
+    const app = new Hono()
+    app.use(poweredBy())
+    app.get('/', () => Response.redirect('https://example.com/'))
+
+    const res = await app.request('/')
+    expect(res.status).toBe(302)
+    expect(res.headers.get('Location')).toBe('https://example.com/')
+    expect(res.headers.get('X-Powered-By')).toBe('Hono')
+  })
 })

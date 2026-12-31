@@ -227,11 +227,20 @@ export const secureHeaders = (customOptions?: SecureHeadersOptions): MiddlewareH
       callbacks.length === 0
         ? headersToSet
         : callbacks.reduce((acc, cb) => cb(ctx, acc), headersToSet)
-    await next()
-    setHeaders(ctx, headersToSetForReq, options.overwrite !== false)
+    const applyHeaders = () => {
+      setHeaders(ctx, headersToSetForReq, options.overwrite !== false)
 
-    if (options?.removePoweredBy) {
-      ctx.res.headers.delete('X-Powered-By')
+      if (options?.removePoweredBy) {
+        ctx.res.headers.delete('X-Powered-By')
+      }
+    }
+    await next()
+    try {
+      applyHeaders()
+    } catch {
+      // the headers of a response from fetch() are immutable
+      ctx.res = new Response(ctx.res.body, ctx.res)
+      applyHeaders()
     }
   }
 }

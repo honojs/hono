@@ -443,4 +443,15 @@ describe('Server-Timing API', () => {
       expect(dur).not.toContain('.')
     })
   })
+
+  it('Should set the headers on a response with immutable headers', async () => {
+    const app = new Hono()
+    app.use(timing({ crossOrigin: true }))
+    app.get('/', () => Response.redirect('https://example.com/'))
+
+    const res = await app.request('/')
+    expect(res.status).toBe(302)
+    expect(res.headers.get('Server-Timing')).toContain('total;dur=')
+    expect(res.headers.get('Timing-Allow-Origin')).toBe('*')
+  })
 })

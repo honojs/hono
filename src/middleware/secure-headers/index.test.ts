@@ -706,4 +706,19 @@ describe('Secure Headers Middleware', () => {
       expect(res.headers.get('X-Frame-Options')).toBe('SAMEORIGIN')
     })
   })
+
+  it.each([true, false])(
+    'should set the headers on a response with immutable headers when overwrite is %s',
+    async (overwrite) => {
+      const app = new Hono()
+      app.use(secureHeaders({ overwrite }))
+      app.get('/', () => fetch('data:text/plain,hello'))
+
+      const res = await app.request('/')
+      expect(res.status).toBe(200)
+      expect(res.headers.get('Content-Type')).toBe('text/plain')
+      expect(res.headers.get('X-Frame-Options')).toBe('SAMEORIGIN')
+      expect(await res.text()).toBe('hello')
+    }
+  )
 })

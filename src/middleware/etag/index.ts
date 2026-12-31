@@ -129,7 +129,7 @@ export const etag = (options?: ETagOptions): MiddlewareHandler => {
         }
       }
     } else {
-      c.res.headers.set('ETag', etag)
+      c.header('ETag', etag)
     }
   }
 }
