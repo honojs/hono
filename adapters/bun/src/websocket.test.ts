@@ -54,6 +54,7 @@ describe('upgradeWebSocket()', () => {
       () => Promise.resolve()
     )
     expect(upgraded).toBeTruthy()
+    expect((upgraded as Response).status).toBe(101)
   })
   it('Should response undefined when upgrade failed', async () => {
     const upgraded = await upgradeWebSocket(() => ({}))(
