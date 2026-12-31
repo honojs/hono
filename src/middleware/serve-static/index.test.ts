@@ -243,6 +243,23 @@ describe('Serve Static Middleware', () => {
     expect(res.headers.get('Vary')).toBe(expected)
   })
 
+  it('Should merge Accept-Encoding with Vary set in onFound', async () => {
+    const app = new Hono().use(
+      '*',
+      baseServeStatic({
+        getContent,
+        precompressed: true,
+        onFound: (_path, c) => {
+          c.header('Vary', 'Cookie')
+        },
+      })
+    )
+
+    const res = await app.request('/static/hello.html')
+
+    expect(res.headers.get('Vary')).toBe('Cookie, Accept-Encoding')
+  })
+
   it('Should not find pre-compressed files - /static/hello.jpg', async () => {
     const app = new Hono().use(
       '*',
