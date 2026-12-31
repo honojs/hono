@@ -5,9 +5,10 @@
 
 import type { Context, Data } from '../../context'
 import type { Env, MiddlewareHandler } from '../../types'
-import { COMPRESSIBLE_CONTENT_TYPE_REGEX, addAcceptEncodingToVary } from '../../utils/compress'
+import { COMPRESSIBLE_CONTENT_TYPE_REGEX } from '../../utils/compress'
 import { getMimeType } from '../../utils/mime'
 import { tryDecodeURI } from '../../utils/url'
+import { addAcceptEncodingToVary } from '../../utils/vary'
 import { defaultJoin } from './path'
 
 export type ServeStaticOptions<E extends Env = Env> = {

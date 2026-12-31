@@ -5,7 +5,8 @@
 
 import type { MiddlewareHandler } from '../../types'
 import { parseAccept } from '../../utils/accept'
-import { COMPRESSIBLE_CONTENT_TYPE_REGEX, addAcceptEncodingToVary } from '../../utils/compress'
+import { COMPRESSIBLE_CONTENT_TYPE_REGEX } from '../../utils/compress'
+import { addAcceptEncodingToVary } from '../../utils/vary'
 
 export { COMPRESSIBLE_CONTENT_TYPE_REGEX }
 
