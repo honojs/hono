@@ -9,6 +9,7 @@ import { parseAccept } from '../../utils/accept'
 import { COMPRESSIBLE_CONTENT_TYPE_REGEX } from '../../utils/compress'
 import { getMimeType } from '../../utils/mime'
 import { tryDecodeURI } from '../../utils/url'
+import { addAcceptEncodingToVary } from '../../utils/vary'
 import { defaultJoin } from './path'
 
 export type ServeStaticOptions<E extends Env = Env> = {
@@ -105,6 +106,7 @@ export const serveStatic = <E extends Env = Env>(
       const mimeType = (options.mimes && getMimeType(path, options.mimes)) || getMimeType(path)
       c.header('Content-Type', mimeType || 'application/octet-stream')
 
+      let shouldVaryAcceptEncoding = false
       if (options.precompressed && (!mimeType || COMPRESSIBLE_CONTENT_TYPE_REGEX.test(mimeType))) {
         const acceptEncodingSet = new Set(
           parseAccept(c.req.header('Accept-Encoding') ?? '')
@@ -121,13 +123,21 @@ export const serveStatic = <E extends Env = Env>(
           if (compressedContent) {
             content = compressedContent
             c.header('Content-Encoding', encoding)
-            c.header('Vary', 'Accept-Encoding', { append: true })
             break
           }
         }
+        shouldVaryAcceptEncoding = true
       }
       await options.onFound?.(path, c)
-      return c.body(content)
+      const res = c.body(content)
+      if (shouldVaryAcceptEncoding) {
+        const currentVary = res.headers.get('Vary')
+        const nextVary = addAcceptEncodingToVary(currentVary)
+        if (nextVary !== currentVary) {
+          res.headers.set('Vary', nextVary)
+        }
+      }
+      return res
     }
 
     await options.onNotFound?.(path, c)
