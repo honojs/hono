@@ -37,6 +37,34 @@ export type ErrorHandler = (error: any, retry: () => void) => Child | undefined
 type Container = HTMLElement | DocumentFragment
 type LocalJSXContexts = [JSXContext<unknown>, unknown][] | undefined
 type SupportedElement = HTMLElement | SVGElement | MathMLElement
+
+/**
+ * Options of `hydrateRoot()` that give the existing DOM nodes to the first render.
+ * A returned node is used and stays where it is. When nothing is returned, a new node is created and
+ * appended to the end of `parent`. To put it in another place, insert a new node and return it.
+ * Nodes in the root that are not returned are not removed.
+ * Content that `Suspense` shows after it waited is not in the first render, so it is created.
+ */
+export type HydrateAdopt = {
+  /**
+   * Return the text node to use. Its content is not changed.
+   * @experimental The name and the order of the calls may change.
+   */
+  adoptText?: (parent: Container, text: string) => Text | undefined
+  /**
+   * Return the element to use.
+   * `applied` is the props that the element already has. They are not written in the first render.
+   * A signal itself in `applied` silently stops its updates. Pass its current value with `peek()`.
+   * @experimental The name and the order of the calls may change.
+   */
+  adoptElement?: (
+    parent: Container,
+    tag: string,
+    props: Props,
+    namespace?: string
+  ) => { element: SupportedElement; applied?: Props } | undefined
+}
+
 export type PreserveNodeType =
   | 1 // preserve only self
   | 2 // preserve self and children
@@ -159,13 +187,17 @@ const toAttributeName = (element: SupportedElement, key: string): string =>
 const normalizeFormValue = (value: Props['value']) =>
   value === null || value === undefined || value === false ? null : value
 
-const applySelectValue = (select: HTMLSelectElement, props: Props): void => {
+const applySelectValue = (select: HTMLSelectElement, props: Props, applied?: Props): void => {
   if (!('value' in props)) {
     return
   }
 
-  const value = props['value']
-  select.value = normalizeFormValue(value?.[SIGNAL] ? value.peek() : value)
+  const prop = props['value']
+  const value = prop?.[SIGNAL] ? prop.peek() : prop
+  if (applied && applied['value'] === value) {
+    return
+  }
+  select.value = normalizeFormValue(value)
   if (!select.multiple && select.selectedIndex === -1) {
     select.selectedIndex = 0
   }
@@ -201,7 +233,7 @@ const bindSignalProp = (
     const next = { [key]: v }
     applyProps(container, next, prev)
     if (key === 'value' && container.nodeName === 'SELECT') {
-      applySelectValue(container as HTMLSelectElement, next)
+      applySelectValue(container as HTMLSelectElement, next, prev)
     }
     return (prev = next)
   }
@@ -449,9 +481,14 @@ const removeNode = (node: Node, removedParent?: Node['e']): void => {
   }
 }
 
-const apply = (node: NodeObject, container: Container, isNew: boolean): void => {
+const apply = (
+  node: NodeObject,
+  container: Container,
+  isNew: boolean,
+  adopt?: HydrateAdopt
+): void => {
   node.c = container
-  applyNodeObject(node, container, isNew)
+  applyNodeObject(node, container, isNew, adopt)
 }
 
 const findChildNodeIndex = (
@@ -481,7 +518,12 @@ const findFirstChildIndex = (
 }
 
 const cancelBuild: symbol = Symbol()
-const applyNodeObject = (node: NodeObject, container: Container, isNew: boolean): void => {
+const applyNodeObject = (
+  node: NodeObject,
+  container: Container,
+  isNew: boolean,
+  adopt?: HydrateAdopt
+): void => {
   const next: Node[] = []
   const remove: Node[] = []
   const callbacks: EffectData[] = []
@@ -531,7 +573,7 @@ const applyNodeObject = (node: NodeObject, container: Container, isNew: boolean)
           child.e.textContent = child.t
         }
         child.d = false
-        el = child.e ||= document.createTextNode(child.t)
+        el = child.e ||= adopt?.adoptText?.(container, child.t) || document.createTextNode(child.t)
         if (child.g && !child.u) {
           child.u = child.g.subscribe((v) => {
             const t = signalToText(v)
@@ -542,14 +584,19 @@ const applyNodeObject = (node: NodeObject, container: Container, isNew: boolean)
         }
       } else {
         const isCreated = !child.e
-        el = child.e ||= child.n
-          ? (document.createElementNS(child.n, child.tag as string) as SVGElement | MathMLElement)
-          : document.createElement(child.tag as string)
+        const adopted = isCreated
+          ? adopt?.adoptElement?.(container, child.tag as string, child.props, child.n)
+          : undefined
+        el = child.e ||=
+          adopted?.element ||
+          (child.n
+            ? (document.createElementNS(child.n, child.tag as string) as SVGElement | MathMLElement)
+            : document.createElement(child.tag as string))
 
-        applyProps(el as HTMLElement, child.props, isCreated ? undefined : child.pP)
-        applyNodeObject(child, el as HTMLElement, isNewLocal)
+        applyProps(el as HTMLElement, child.props, isCreated ? adopted?.applied : child.pP)
+        applyNodeObject(child, el as HTMLElement, isNewLocal, adopt)
         if (child.tag === 'select') {
-          applySelectValue(el as HTMLSelectElement, child.props)
+          applySelectValue(el as HTMLSelectElement, child.props, adopted?.applied)
         }
       }
     }
@@ -957,12 +1004,17 @@ export const update = async (
   return promise
 }
 
-export const renderNode = (node: NodeObject, container: Container): void => {
+export const renderNode = (node: NodeObject, container: Container, adopt?: HydrateAdopt): void => {
   const context: Context = []
   ;(context as Context)[5] = [] // error handler stack
   ;(context as Context)[4] = true // start top level render
   build(context, node, undefined)
   ;(context as Context)[4] = false // finish top level render
+
+  if (adopt) {
+    apply(node, container, true, adopt)
+    return
+  }
 
   const fragment = document.createDocumentFragment()
   apply(node, fragment, true)

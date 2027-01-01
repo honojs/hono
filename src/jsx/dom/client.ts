@@ -6,23 +6,19 @@
 import type { Child } from '../base'
 import { useState } from '../hooks'
 import { buildNode, renderNode } from './render'
-import type { NodeObject } from './render'
+import type { HydrateAdopt, NodeObject } from './render'
 
 export interface Root {
   render(children: Child): void
   unmount(): void
 }
 export type RootOptions = Record<string, unknown>
+export type HydrateRootOptions = RootOptions & HydrateAdopt
 
-/**
- * Create a root object for rendering
- * @param element Render target
- * @param options Options for createRoot (not supported yet)
- * @returns Root object has `render` and `unmount` methods
- */
-export const createRoot = (
+const buildRoot = (
   element: HTMLElement | DocumentFragment,
-  options: RootOptions = {}
+  options: RootOptions,
+  adopt?: HydrateAdopt
 ): Root => {
   let setJsxNode:
     | undefined // initial state
@@ -54,7 +50,8 @@ export const createRoot = (
             props: {},
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
           } as any) as NodeObject,
-          element
+          element,
+          adopt
         )
       }
     },
@@ -66,19 +63,31 @@ export const createRoot = (
 }
 
 /**
+ * Create a root object for rendering
+ * @param element Render target
+ * @param options Options for createRoot (not supported yet)
+ * @returns Root object has `render` and `unmount` methods
+ */
+export const createRoot = (
+  element: HTMLElement | DocumentFragment,
+  options: RootOptions = {}
+): Root => buildRoot(element, options)
+
+/**
  * Create a root object and hydrate app to the target element.
- * In hono/jsx/dom, hydrate is equivalent to render.
+ * In hono/jsx/dom, hydrate is equivalent to render, unless `adoptText` or `adoptElement` is given.
  * @param element Render target
  * @param reactNode A JSXNode to render
- * @param options Options for createRoot (not supported yet)
+ * @param options Options for hydrateRoot (only `adoptText` and `adoptElement` are supported)
  * @returns Root object has `render` and `unmount` methods
  */
 export const hydrateRoot = (
   element: HTMLElement | DocumentFragment,
   reactNode: Child,
-  options: RootOptions = {}
+  options: HydrateRootOptions = {}
 ): Root => {
-  const root = createRoot(element, options)
+  const { adoptText, adoptElement, ...rest } = options
+  const root = buildRoot(element, rest, adoptText || adoptElement ? options : undefined)
   root.render(reactNode)
   return root
 }
