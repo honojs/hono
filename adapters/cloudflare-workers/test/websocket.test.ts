@@ -35,4 +35,22 @@ describe('upgradeWebSocket on workerd', () => {
     expect(messageHandler).toHaveBeenCalledWith('Hello')
     expect(closeHandler).toHaveBeenCalled()
   })
+
+  it('Should return the first requested subprotocol', async () => {
+    const worker = await unstable_dev('./test/worker.ts', {
+      compatibilityDate: '2026-07-01',
+      experimental: { disableExperimentalWarning: true },
+    })
+    const ws = new WebSocket(`ws://${worker.address}:${worker.port}/ws`, ['chat', 'superchat'])
+
+    const protocol = await new Promise<string>((resolve, reject) => {
+      ws.addEventListener('open', () => resolve(ws.protocol))
+      ws.addEventListener('error', (event) => reject(event.error))
+    }).finally(async () => {
+      ws.terminate()
+      await worker.stop()
+    })
+
+    expect(protocol).toBe('chat')
+  })
 })

@@ -45,8 +45,12 @@ export const upgradeWebSocket: UpgradeWebSocket<
 
   // @ts-expect-error - server.accept is not typed
   server.accept?.()
+
+  const subprotocol = c.req.header('sec-websocket-protocol')?.split(',')[0]?.trim()
+
   return new Response(null, {
     status: 101,
+    headers: subprotocol ? { 'Sec-WebSocket-Protocol': subprotocol } : undefined,
     // @ts-expect-error - webSocket is not typed
     webSocket: client,
   })
