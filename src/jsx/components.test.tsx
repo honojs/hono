@@ -67,6 +67,15 @@ describe('ErrorBoundary', () => {
       suspenseCounter--
     })
 
+    it('renders `0` as an only child', async () => {
+      const html = <ErrorBoundary fallback={<Fallback />}>{0}</ErrorBoundary>
+
+      expect((await resolveCallback(await html.toString())).toString()).toEqual('0')
+
+      errorBoundaryCounter--
+      suspenseCounter--
+    })
+
     it('error', async () => {
       const html = (
         <ErrorBoundary fallback={<Fallback />}>
@@ -1026,14 +1035,14 @@ d.replaceWith(c.content)
       ).toBe(escapedUnsafeHtml)
     })
 
-    it('keeps the existing falsy fallbackRender behavior', async () => {
+    it('renders `0` returned by `fallbackRender`', async () => {
       expect(
         await stringify(
           <ErrorBoundary fallbackRender={() => 0}>
             <Broken />
           </ErrorBoundary>
         )
-      ).toBe('')
+      ).toBe('0')
     })
 
     it('keeps a direct Promise child unchanged', async () => {

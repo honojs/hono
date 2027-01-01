@@ -967,6 +967,11 @@ describe('Fragment', () => {
     const template = <>{undefined}</>
     expect(template.toString()).toBe('')
   })
+
+  it('Should render `0` as an only child', () => {
+    const template = <>{0}</>
+    expect(template.toString()).toBe('0')
+  })
 })
 
 describe('StrictMode', () => {
@@ -1220,6 +1225,11 @@ describe('Context', () => {
         </ThemeContext.Provider>
       )
       expect(template.toString()).toBe('<div><span>dark</span>!</div><div><span>dark</span>!</div>')
+    })
+
+    it('renders `0` as an only child', () => {
+      const template = <ThemeContext.Provider value='dark'>{0}</ThemeContext.Provider>
+      expect(template.toString()).toBe('0')
     })
 
     it('escapes a single string child', async () => {

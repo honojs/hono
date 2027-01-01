@@ -6,6 +6,7 @@ import type {
   StringBuffer,
   StringBufferWithCallbacks,
 } from '../utils/html'
+import { toArray } from './children'
 import { DOM_RENDERER, DOM_MEMO, RENDERED_JSX, SIGNAL, signalHook } from './constants'
 import {
   captureRenderContext,
@@ -538,7 +539,7 @@ export const Fragment = ({
     {
       children,
     },
-    Array.isArray(children) ? children : children ? [children] : []
+    toArray(children ?? [])
   ) as never
 }
 

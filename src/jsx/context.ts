@@ -214,7 +214,7 @@ export const createContext = <T>(defaultValue: T): Context<T> => {
   const values = [defaultValue]
   const context: Context<T> = ((props): HtmlEscapedString | Promise<HtmlEscapedString> => {
     const renderChildrenOf = () =>
-      typeof props.children === 'string'
+      typeof props.children === 'string' || typeof props.children === 'number'
         ? renderChildren([props.children])
         : isUntrustedObject(props.children)
           ? renderUntrustedObject(props.children)

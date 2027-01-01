@@ -20,6 +20,11 @@ describe('intrinsic element', () => {
         )
       })
 
+      it('should render `0` as an only child', () => {
+        const template = <title>{0}</title>
+        expect(template.toString()).toBe('<title>0</title>')
+      })
+
       it('should hoist a title from an async component array', async () => {
         const Metadata = async () => [<title>Hello</title>]
         const template = (

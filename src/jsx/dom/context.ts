@@ -7,7 +7,7 @@ import { setInternalTagFlag } from './utils'
 export const createContextProviderFunction =
   <T>(values: T[]): Function =>
   ({ value, children }: { value: T; children: Child[] }) => {
-    if (!children) {
+    if (children == null) {
       return undefined
     }
 

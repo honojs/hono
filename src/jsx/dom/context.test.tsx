@@ -72,6 +72,12 @@ function runner(
         expect(root.innerHTML).toBe('<p>1</p>')
       })
 
+      it('renders `0` as an only child', () => {
+        const Context = createContext(0)
+        render(<Context.Provider value={1}>{0}</Context.Provider>, root)
+        expect(root.innerHTML).toBe('0')
+      })
+
       it('simple context with state', async () => {
         const Context = createContext(0)
         const Content = () => {
