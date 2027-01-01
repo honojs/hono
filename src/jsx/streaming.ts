@@ -8,7 +8,7 @@ import { escapeToBuffer, HtmlEscapedCallbackPhase, resolveCallback } from '../ut
 import type { HtmlEscapedString } from '../utils/html'
 import type { Child, FC, PropsWithChildren, Context as JSXContext } from './'
 import { isUntrustedObject, JSXNode, renderChildren, renderUntrustedObject } from './base'
-import { childrenToString } from './components'
+import { childrenToString, resolveChildEarly } from './components'
 import { DOM_RENDERER, DOM_STASH } from './constants'
 import { captureRenderContext, createContext, useContext } from './context'
 import { Suspense as SuspenseDomRenderer } from './dom/components'
@@ -32,15 +32,6 @@ export const StreamingContext: JSXContext<{ scriptNonce: string } | null> = crea
 } | null>(null)
 
 let suspenseCounter = 0
-
-const serializeBoundaryChild = (child: Child): string | Promise<string> =>
-  typeof child === 'string' || Array.isArray(child)
-    ? renderChildren([child])
-    : child == null || typeof child === 'boolean'
-      ? ''
-      : isUntrustedObject(child)
-        ? renderUntrustedObject(child)
-        : child.toString()
 
 /**
  * @experimental
@@ -74,7 +65,7 @@ export const Suspense: FC<PropsWithChildren<{ fallback: any }>> = async ({
   try {
     stackNode[DOM_STASH][0] = 0
     buildDataStack.push([[], stackNode])
-    resArray = children.map(serializeBoundaryChild) as HtmlEscapedString[]
+    resArray = children.map(resolveChildEarly) as HtmlEscapedString[]
   } catch (e) {
     if (e instanceof Promise) {
       // Capture before deferring: on the fallback path the render context is
@@ -148,7 +139,7 @@ d.replaceWith(c.content)
       },
     ])
   } else {
-    return raw(resArray.join(''))
+    return renderChildren(resArray as Child[])
   }
 }
 ;(Suspense as HasRenderToDom)[DOM_RENDERER] = SuspenseDomRenderer

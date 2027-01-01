@@ -2,7 +2,14 @@ import { raw } from '../helper/html'
 import type { HtmlEscapedCallback, HtmlEscapedString } from '../utils/html'
 import { escapeToBuffer, HtmlEscapedCallbackPhase, resolveCallback } from '../utils/html'
 import type { Child, FC, PropsWithChildren } from './'
-import { jsx, Fragment, isUntrustedObject, renderChildren, renderUntrustedObject } from './base'
+import {
+  jsx,
+  Fragment,
+  isUntrustedObject,
+  JSXNode,
+  renderChildren,
+  renderUntrustedObject,
+} from './base'
 import { DOM_RENDERER } from './constants'
 import { captureRenderContext, useContext } from './context'
 import { ErrorBoundary as ErrorBoundaryDomRenderer } from './dom/components'
@@ -27,16 +34,16 @@ export const childrenToString = async (children: Child[]): Promise<HtmlEscapedSt
   }
 }
 
-const resolveChildEarly = (child: Child): HtmlEscapedString | Promise<HtmlEscapedString> => {
+export const resolveChildEarly = (child: Child): HtmlEscapedString | Promise<HtmlEscapedString> => {
   if (child == null || typeof child === 'boolean') {
     return '' as HtmlEscapedString
-  } else if (typeof child === 'string' || Array.isArray(child)) {
+  } else if (typeof child === 'string' || Array.isArray(child) || child instanceof JSXNode) {
     return renderChildren([child])
   } else if (isUntrustedObject(child)) {
     return renderUntrustedObject(child)
   } else {
-    const str = child.toString()
-    return str instanceof Promise ? (str as Promise<HtmlEscapedString>) : raw(str)
+    const str: unknown = child.toString()
+    return str instanceof Promise ? str : raw(str)
   }
 }
 
@@ -80,7 +87,11 @@ export const ErrorBoundary: FC<
       if (awaitedFallback === null || awaitedFallback === undefined) {
         return
       }
-      if (typeof awaitedFallback === 'string' || Array.isArray(awaitedFallback)) {
+      if (
+        typeof awaitedFallback === 'string' ||
+        Array.isArray(awaitedFallback) ||
+        awaitedFallback instanceof JSXNode
+      ) {
         return getResume()(() => renderChildren([awaitedFallback]))
       }
       if (isUntrustedObject(awaitedFallback)) {
@@ -102,11 +113,7 @@ export const ErrorBoundary: FC<
           ? fallbackStr
           : (fallbackRender && jsx(Fragment, {}, fallbackRender(error) as HtmlEscapedString)) || ''
       ) as HtmlEscapedString
-      const fallbackResString = await Fragment({ children: fallbackRes }).toString()
-      return raw(
-        fallbackResString,
-        (fallbackResString as HtmlEscapedString).callbacks || fallbackRes.callbacks
-      )
+      return renderChildren([Fragment({ children: fallbackRes }) as Child])
     })
   }
   let resArray: HtmlEscapedString[] | Promise<HtmlEscapedString[]>[] = []
@@ -219,7 +226,7 @@ d.parentElement.insertBefore(c.content,d.nextSibling)
             const promises = callbacks.map<HtmlEscapedCallback>(
               (c) =>
                 (...args) =>
-                  c(...args)
+                  (c(...args) ?? (buffer && Promise.resolve('')))
                     ?.then((content) => {
                       resolvedCount++
 

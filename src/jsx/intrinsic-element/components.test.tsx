@@ -1,5 +1,6 @@
 /** @jsxImportSource ../ */
-import { useActionState } from '../'
+import { createContext, ErrorBoundary, Suspense, useActionState } from '../'
+import type { Child } from '../'
 import { HtmlEscapedCallbackPhase, resolveCallback } from '../../utils/html'
 
 describe('intrinsic element', () => {
@@ -96,6 +97,99 @@ describe('intrinsic element', () => {
 
         expect(await resolveCallback(rendered, HtmlEscapedCallbackPhase.Stringify, false, {})).toBe(
           '<html><head><title>price $&lt; 100</title></head><body></body></html>'
+        )
+      })
+    })
+
+    describe('inside a component that renders its children early', () => {
+      const ThemeContext = createContext('light')
+      const Metadata = () => (
+        <>
+          <title>Hello</title>
+          <meta name='description' content='Description' />
+          <link rel='icon' href='/favicon.ico' />
+          <h1>World</h1>
+        </>
+      )
+      const AsyncChild = async () => <p>Async</p>
+      const Throw = () => {
+        throw new Error('error')
+      }
+      const render = async (children: Child, head?: Child) => {
+        const template = (
+          <html>
+            <head>{head}</head>
+            <body>{children}</body>
+          </html>
+        )
+        return resolveCallback(
+          await template.toString(),
+          HtmlEscapedCallbackPhase.Stringify,
+          false,
+          {}
+        )
+      }
+      const hoisted = (rest = '') =>
+        `<html><head><title>Hello</title><meta name="description" content="Description"/><link rel="icon" href="/favicon.ico"/></head><body><h1>World</h1>${rest}</body></html>`
+
+      describe.each<[string, (props: { children?: Child }) => Child]>([
+        [
+          'Context.Provider',
+          ({ children }) => <ThemeContext.Provider value='dark'>{children}</ThemeContext.Provider>,
+        ],
+        ['Suspense', ({ children }) => <Suspense fallback='loading'>{children}</Suspense>],
+        ['ErrorBoundary', ({ children }) => <ErrorBoundary>{children}</ErrorBoundary>],
+      ])('%s', (_, Wrapper) => {
+        it('should be hoisted', async () => {
+          expect(
+            await render(
+              <Wrapper>
+                <Metadata />
+              </Wrapper>
+            )
+          ).toBe(hoisted())
+        })
+
+        it('should be hoisted next to an async sibling', async () => {
+          expect(
+            await render(
+              <Wrapper>
+                <Metadata />
+                <AsyncChild />
+              </Wrapper>
+            )
+          ).toBe(hoisted('<p>Async</p>'))
+        })
+      })
+
+      it('should be hoisted from the fallback of ErrorBoundary', async () => {
+        expect(
+          await render(
+            <ErrorBoundary fallback={<Metadata />}>
+              <Throw />
+            </ErrorBoundary>
+          )
+        ).toBe(hoisted())
+        expect(
+          await render(
+            <ErrorBoundary fallbackRender={() => <Metadata />}>
+              <Throw />
+            </ErrorBoundary>
+          )
+        ).toBe(hoisted())
+      })
+
+      it('should keep the order of the tags in <head>', async () => {
+        expect(
+          await render(
+            null,
+            <ThemeContext.Provider value='dark'>
+              <link rel='icon' href='/favicon.ico' />
+              <title>Hello</title>
+            </ThemeContext.Provider>
+          )
+        ).toBe(
+          '<html><head><link rel="icon" href="/favicon.ico"/><title>Hello</title></head><body></body></html>'
         )
       })
     })
