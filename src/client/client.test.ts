@@ -1004,6 +1004,37 @@ describe('Use custom fetch (app.request) method', () => {
   })
 })
 
+describe.each(['/', ''])('Root route with the base URL "%s"', (baseUrl) => {
+  const app = new Hono()
+    .get(
+      '/',
+      validator('query', () => ({}) as { a?: string }),
+      (c) => c.text('root')
+    )
+    .get('/:id?', (c) => c.text('id'))
+  const fetchMock = vi.fn<typeof fetch>(async () => new Response())
+  const client = hc<typeof app>(baseUrl, { fetch: fetchMock })
+
+  beforeEach(() => {
+    fetchMock.mockClear()
+  })
+
+  it('Should request `/`', async () => {
+    await client.index.$get({ query: {} })
+    expect(fetchMock.mock.calls[0][0]).toBe('/')
+  })
+
+  it('Should request `/` with a query', async () => {
+    await client.index.$get({ query: { a: '1' } })
+    expect(fetchMock.mock.calls[0][0]).toBe('/?a=1')
+  })
+
+  it('Should request `/` when an optional param is omitted', async () => {
+    await client[':id?'].$get({ param: { id: undefined } })
+    expect(fetchMock.mock.calls[0][0]).toBe('/')
+  })
+})
+
 describe('Optional parameters in JSON response', () => {
   it('Should return the correct type', async () => {
     const app = new Hono().get('/', (c) => {
