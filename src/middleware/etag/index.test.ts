@@ -544,6 +544,17 @@ describe('Etag Middleware', () => {
     expect(res2.headers.get('X-Custom-3')).toBeNull()
     expect(res2.headers.get('X-Custom-4')).toBeNull()
   })
+
+  it('Should set the header on a response with immutable headers', async () => {
+    const app = new Hono()
+    app.use(etag())
+    app.get('/', () => fetch('data:text/plain,hello'))
+
+    const res = await app.request('/')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('ETag')).toBe('"aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"')
+    expect(await res.text()).toBe('hello')
+  })
 })
 
 describe('ETag values containing commas', () => {
