@@ -204,27 +204,29 @@ export interface ToSSGOptions {
   plugins?: SSGPlugin[]
 }
 
-const hasResponseHandler = <E extends Env, S extends Schema, BasePath extends string>(
-  app: Hono<E, S, BasePath>,
-  { method, path }: RouterRoute
-): boolean =>
-  app.routes.some(
-    (route) =>
-      route.method === method &&
-      route.path === path &&
-      !isMiddleware(findTargetHandler(route.handler))
-  )
+const collectRegExpRoutes = <E extends Env, S extends Schema, BasePath extends string>(
+  app: Hono<E, S, BasePath>
+): Set<string> => {
+  const regExpRoutes = new Set<string>()
+  for (const { method, path, handler } of app.routes) {
+    if (path !== removeParamRegExp(path) && !isMiddleware(findTargetHandler(handler))) {
+      regExpRoutes.add(`${method} ${path}`)
+    }
+  }
+  return regExpRoutes
+}
 
 const createGetInfoApp = <E extends Env, S extends Schema, BasePath extends string>(
   app: Hono<E, S, BasePath>,
-  targetPath: string,
-  path: string
+  regExpRoutes: Set<string>,
+  targetPath?: string,
+  path: string = ''
 ): HonoBase<E> => {
   const router = new TrieRouter<[H, RouterRoute]>()
   for (const route of app.routes) {
     if (route.path === targetPath) {
       router.add(route.method, path, [route.handler, route])
-    } else if (route.path === removeParamRegExp(route.path) || !hasResponseHandler(app, route)) {
+    } else if (!regExpRoutes.has(`${route.method} ${route.path}`)) {
       router.add(route.method, route.path, [route.handler, route])
     }
   }
@@ -257,11 +259,14 @@ export const fetchRoutesContent = function* <
 > {
   const baseURL = 'http://localhost'
   const pool = createPool({ concurrency })
+  const regExpRoutes = collectRegExpRoutes(app)
+  const plainGetInfoApp = regExpRoutes.size > 0 ? createGetInfoApp(app, regExpRoutes) : app
 
   for (const route of filterStaticGenerateRoutes(app)) {
     // GET Route Info
     const path = removeParamRegExp(route.path)
-    const getInfoApp = isDynamicRoute(path) ? createGetInfoApp(app, route.path, path) : app
+    const getInfoApp =
+      path === route.path ? plainGetInfoApp : createGetInfoApp(app, regExpRoutes, route.path, path)
     const thisRouteBaseURL = new URL(path, baseURL).toString()
 
     let forGetInfoURLRequest = new Request(thisRouteBaseURL) as AddedSSGDataRequest
