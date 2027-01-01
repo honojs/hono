@@ -252,6 +252,23 @@ describe('Method Not Allowed Middleware', () => {
     expect(await res.text()).toBe('Method Not Allowed')
   })
 
+  it('returns 405 when the not-found response has immutable headers', async () => {
+    const app = new Hono()
+    app.use(methodNotAllowed({ app }))
+    app.get('/resource', (c) => c.text('GET'))
+    app.notFound(async () => {
+      const res = await fetch('data:text/plain,missing')
+      Object.defineProperty(res, 'status', { value: 404 })
+      return res
+    })
+
+    const res = await app.request('/resource', { method: 'PUT' })
+
+    expect(res.status).toBe(405)
+    expect(res.headers.get('Allow')).toBe('GET, HEAD')
+    expect(await res.text()).toBe('Method Not Allowed')
+  })
+
   it('supports a custom method-not-allowed response', async () => {
     const app = new Hono()
     app.use(
