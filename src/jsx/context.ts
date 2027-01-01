@@ -1,7 +1,14 @@
 import { raw } from '../helper/html'
+import { resolveCallbackSync } from '../utils/html'
 import type { HtmlEscapedString } from '../utils/html'
 import type { FC, PropsWithChildren } from './'
-import { isUntrustedObject, JSXFragmentNode, renderChildren, renderUntrustedObject } from './base'
+import {
+  getNameSpaceContext,
+  isUntrustedObject,
+  JSXNode,
+  renderChildren,
+  renderUntrustedObject,
+} from './base'
 import { DOM_RENDERER } from './constants'
 import { createContextProviderFunction } from './dom/context'
 
@@ -214,16 +221,20 @@ export const createContext = <T>(defaultValue: T): Context<T> => {
   const values = [defaultValue]
   const context: Context<T> = ((props): HtmlEscapedString | Promise<HtmlEscapedString> => {
     const renderChildrenOf = () =>
-      typeof props.children === 'string'
+      typeof props.children === 'string' ||
+      Array.isArray(props.children) ||
+      props.children instanceof JSXNode
         ? renderChildren([props.children])
         : isUntrustedObject(props.children)
           ? renderUntrustedObject(props.children)
           : props.children
-            ? (Array.isArray(props.children)
-                ? new JSXFragmentNode('', {}, props.children)
-                : props.children
-              ).toString()
+            ? props.children.toString()
             : raw('')
+
+    const finishSync = (rendered: string) =>
+      (context as unknown) === getNameSpaceContext()
+        ? raw(resolveCallbackSync(rendered))
+        : raw(rendered, (rendered as HtmlEscapedString).callbacks)
 
     const store = getCurrentStore()
     const storage = store && loadAsyncLocalStorage()
@@ -241,7 +252,7 @@ export const createContext = <T>(defaultValue: T): Context<T> => {
       const rendered = storage.run(ownStore, renderChildrenOf)
       return rendered instanceof Promise
         ? rendered.then((resString) => raw(resString, (resString as HtmlEscapedString).callbacks))
-        : raw(rendered)
+        : finishSync(rendered)
     }
 
     // Resolve the target array once, synchronously: the pop in `.finally()`
@@ -262,7 +273,7 @@ export const createContext = <T>(defaultValue: T): Context<T> => {
         .then((resString) => raw(resString, (resString as HtmlEscapedString).callbacks))
     } else {
       contextValues.pop()
-      return raw(rendered)
+      return finishSync(rendered)
     }
   }) as Context<T>
   context.values = values
