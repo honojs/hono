@@ -88,7 +88,7 @@ export const upgradeWebSocket: UpgradeWebSocket<any> = defineWebSocketHelper((c,
     },
   })
   if (upgradeResult) {
-    return new Response(null)
+    return new Response(null, { status: 101 })
   }
   return // failed
 })
