@@ -1385,6 +1385,31 @@ describe('ssgParams', () => {
       })
     })
 
+    it.each(['/posts/:file{.+}', '/posts/:file'])(
+      'should generate files for %s after a route whose regexp matches the param name',
+      async (path) => {
+        const app = new Hono()
+        app.get('/posts/:slug{[^.]+}', ssgParams([{ slug: 'a' }]), (c) => c.text('slug'))
+        app.get(path, ssgParams([{ file: 'a.md' }]), (c) => c.text('file'))
+
+        expect(await generate(app)).toEqual({
+          'static/posts/a.txt': 'slug',
+          'static/posts/a.md.txt': 'file',
+        })
+      }
+    )
+
+    it('should run middleware with a regexp path before the callback', async () => {
+      const app = new Hono()
+      const callback = vi.fn(() => [{ id: '1' }])
+      app.use('/:path{.+}', disableSSG())
+      app.get('/:path{.+}', (c) => c.text('path'))
+      app.get('/posts/:id{[0-9]+}', ssgParams(callback), (c) => c.text('post'))
+
+      expect(await generate(app)).toEqual({})
+      expect(callback).not.toHaveBeenCalled()
+    })
+
     it('should work with basePath() and route()', async () => {
       const posts = new Hono()
       posts.get('/:id{[0-9]+}', ssgParams([{ id: '1' }]), (c) => c.text(c.req.param('id')))
