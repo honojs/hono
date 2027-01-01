@@ -104,7 +104,7 @@ const documentMetadataTag = (tag: string, children: Child, props: Props, sort: b
     restProps[dataPrecedenceAttr] = precedence
   }
 
-  const string = new JSXNode(tag, restProps, toArray(children || [])).toString()
+  const string = new JSXNode(tag, restProps, toArray(children ?? [])).toString()
 
   if (string instanceof Promise) {
     return string.then((resString) =>

@@ -55,10 +55,6 @@ export const ErrorBoundary: FC<
     onError?: ErrorHandler
   }>
 > = async ({ children, fallback, fallbackRender, onError }) => {
-  if (!children) {
-    return raw('')
-  }
-
   if (!Array.isArray(children)) {
     children = [children]
   }
