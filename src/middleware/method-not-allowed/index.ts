@@ -129,8 +129,8 @@ export const methodNotAllowed = <E extends Env = Env>(
     }
 
     // Prevent stale headers from being carried over from the 404 response.
-    c.res.headers.delete('Allow')
-    c.res.headers.delete('Content-Length')
+    c.header('Allow', undefined)
+    c.header('Content-Length', undefined)
 
     const methods = [...allowedMethods]
     const allow = methods.join(', ')
