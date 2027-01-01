@@ -129,7 +129,7 @@ class ClientRequestImpl {
     let url = this.url
 
     url = removeIndexString(url)
-    url = replaceUrlParam(url, this.pathParams)
+    url = replaceUrlParam(url, this.pathParams) || '/'
 
     if (this.queryParams) {
       url = appendQueryParams(url, this.queryParams)
