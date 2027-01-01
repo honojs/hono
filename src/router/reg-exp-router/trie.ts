@@ -1,5 +1,5 @@
 import { createNullObject } from '../utils'
-import type { Context, ParamAssocArray } from './node'
+import type { Captures, Context, ParamAssocArray } from './node'
 import { Node } from './node'
 
 export type ReplacementMap = number[]
@@ -59,28 +59,12 @@ export class Trie {
   }
 
   buildRegExp(): [RegExp, ReplacementMap, ReplacementMap] {
-    let regexp = this.#root.buildRegExpStr()
+    const captures: Captures = { count: 0, handlers: [], params: [] }
+    const regexp = this.#root.buildRegExpStr(captures)
     if (regexp === '') {
       return [/^$/, [], []] // never match
     }
 
-    let captureIndex = 0
-    const indexReplacementMap: ReplacementMap = []
-    const paramReplacementMap: ReplacementMap = []
-
-    regexp = regexp.replace(/#(\d+)|@(\d+)|\.\*\$/g, (_, handlerIndex, paramIndex) => {
-      if (handlerIndex !== undefined) {
-        indexReplacementMap[++captureIndex] = Number(handlerIndex)
-        return '$()'
-      }
-      if (paramIndex !== undefined) {
-        paramReplacementMap[Number(paramIndex)] = ++captureIndex
-        return ''
-      }
-
-      return ''
-    })
-
-    return [new RegExp(`^${regexp}`), indexReplacementMap, paramReplacementMap]
+    return [new RegExp(`^${regexp}`), captures.handlers, captures.params]
   }
 }
